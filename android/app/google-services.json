@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "757062916152",
+    "project_id": "bite-and-ride-109a9",
+    "storage_bucket": "bite-and-ride-109a9.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:757062916152:android:425fa8e5569fb39ee62ecd",
+        "android_client_info": {
+          "package_name": "com.rideandbite.ride_and_bite"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAIVkP1BST-YMMM7qx03PdeEHlphfMscRc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

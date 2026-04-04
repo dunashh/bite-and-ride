@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base href="$FLUTTER_BASE_HREF">
+
+  <meta charset="UTF-8">
+  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="description" content="A new Flutter project.">
+
+  <!-- iOS meta tags & icons -->
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-title" content="ride_and_bite">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+
+  <!-- Favicon -->
+  <link rel="icon" type="image/png" href="favicon.png"/>
+
+  <title>ride_and_bite</title>
+  <link rel="manifest" href="manifest.json">
+
+  <!--
+    Safety shim — prevents "Cannot read properties of undefined (reading 'maps')"
+    if the Maps script is blocked or slow. Flutter map widgets will show their
+    own error UI instead of crashing the whole app.
+  -->
+  <script>
+    window.google = window.google || {};
+    window.google.maps = window.google.maps || null;
+  </script>
+
+  <!--
+    Google Maps JavaScript API loaded SYNCHRONOUSLY (no async/defer).
+    This guarantees window.google.maps exists before Flutter renders any
+    GoogleMap widget, eliminating the race-condition crash on the Dashboard.
+  -->
+  <script src="https://maps.googleapis.com/maps/api/js?key=AIzaSyDwldh6JfetyNwPomWk3Co2OeCvkAYZ0sI&libraries=geometry"></script>
+</head>
+<body>
+  <!--
+    Flutter bootstrap runs AFTER the synchronous Maps script above,
+    so the API is fully ready when the engine starts.
+  -->
+  <script src="flutter_bootstrap.js" async></script>
+</body>
+</html>
