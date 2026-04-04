@@ -33,7 +33,6 @@ class _OwnerBookingsScreenState extends State<OwnerBookingsScreen>
         .collection('bookings')
         .where('ownerId', isEqualTo: _uid)
         .where('status', isEqualTo: status)
-        .orderBy('createdAt', descending: true)
         .snapshots();
   }
 

@@ -1,0 +1,33 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Owners can read/write their own document and subcollections
+    match /owners/{ownerId} {
+      allow read: if request.auth != null;
+      allow write: if request.auth != null && request.auth.uid == ownerId;
+
+      match /{subcollection}/{docId} {
+        allow read: if request.auth != null;
+        allow write: if request.auth != null && request.auth.uid == ownerId;
+      }
+    }
+
+    // Bookings: customer creates, customer/owner reads their own
+    match /bookings/{bookingId} {
+      allow create: if request.auth != null
+                    && request.resource.data.customerId == request.auth.uid;
+      allow read: if request.auth != null
+                  && (resource.data.customerId == request.auth.uid
+                      || resource.data.ownerId == request.auth.uid);
+      allow update: if request.auth != null
+                    && resource.data.ownerId == request.auth.uid;
+      allow delete: if false;
+    }
+
+    // Allow admins full access (optional)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

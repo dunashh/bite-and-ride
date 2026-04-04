@@ -244,7 +244,9 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
             context,
             MaterialPageRoute(
               builder: (_) => BookEventScreen(
-                  restaurantName: data['foodTruckName'] ?? ''),
+                restaurantName: data['foodTruckName'] ?? '',
+                ownerId: doc.id,
+              ),
             ),
           ),
         );
@@ -498,8 +500,8 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
                             context,
                             MaterialPageRoute(
                               builder: (_) => BookEventScreen(
-                                restaurantName:
-                                    data['foodTruckName'] ?? '',
+                                restaurantName: data['foodTruckName'] ?? '',
+                                ownerId: doc.id,
                               ),
                             ),
                           ),
