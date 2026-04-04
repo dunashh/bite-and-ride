@@ -1,6 +1,6 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
-import 'package:url_launcher/url_launcher.dart';
 import '../theme/app_colors.dart';
 import 'truck_detail_screen.dart';
 import 'pizza_detail_screen.dart';
@@ -62,71 +62,28 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
     });
   }
 
-  final List<String> _categories = ['All', 'Tacos', 'Pizza', 'Dessert'];
-
-  static const List<_Restaurant> _restaurants = [
-    _Restaurant(
-      name: 'LOS TACOS',
-      cuisine: 'Mexican • Every day is taco day',
-      rating: 4.8,
-      reviews: 120,
-      distance: '0.5 mi',
-      lat: 24.7636,
-      lng: 46.6416,
-      logoPath: 'assets/images/taco_logo_new.png',
-      bannerPath: 'assets/images/taco_long.jpg',
-      category: 'Tacos',
-      foodImages: [
-        'assets/images/taco.webp',
-        'assets/images/brisket_fries.webp',
-        'assets/images/mexican_green_wave.jpg',
-      ],
-    ),
-    _Restaurant(
-      name: 'Slyce',
-      cuisine: 'Pizza • Slyce to meet you',
-      rating: 4.9,
-      reviews: 143,
-      distance: '0.4 mi',
-      lat: 24.7762,
-      lng: 46.7527,
-      logoPath: 'assets/images/slyce_logo_new.png',
-      bannerPath: 'assets/images/slyce_long.jpg',
-      category: 'Pizza',
-      foodImages: [
-        'assets/images/slyce_food1.jpg',
-        'assets/images/slyce_food2.jpg',
-        'assets/images/slyce_food3.jpg',
-      ],
-    ),
-    _Restaurant(
-      name: 'Waffle Cart',
-      cuisine: 'Waffles • Crispy & irresistible',
-      rating: 4.7,
-      reviews: 98,
-      distance: '0.6 mi',
-      lat: 24.6983,
-      lng: 46.6824,
-      logoPath: 'assets/images/waffle_logo_new.png',
-      bannerPath: 'assets/images/waffle_long.jpg',
-      category: 'Dessert',
-      foodImages: [
-        'assets/images/waffle_food2.jpg',
-        'assets/images/waffle_food3.jpg',
-        'assets/images/waffle_food1.jpg',
-      ],
-    ),
+  final List<String> _categories = [
+    'All', 'Tacos', 'Pizza', 'Burger', 'Coffee',
+    'Shawarma', 'Sushi', 'Desserts', 'Smoothies',
+    'Sandwiches', 'Grills', 'Fries', 'Tea',
   ];
 
-  List<_Restaurant> get _filtered {
-    final cat = _selectedCategory == 0
-        ? null
-        : _categories[_selectedCategory];
-    return _restaurants.where((r) {
-      final matchesCat = cat == null || r.category == cat;
-      final matchesSearch = _searchQuery.isEmpty ||
-          r.name.toLowerCase().contains(_searchQuery.toLowerCase()) ||
-          r.cuisine.toLowerCase().contains(_searchQuery.toLowerCase());
+  Stream<QuerySnapshot> get _ownersStream =>
+      FirebaseFirestore.instance.collection('owners').snapshots();
+
+  List<QueryDocumentSnapshot> _filterDocs(List<QueryDocumentSnapshot> docs) {
+    final cat = _selectedCategory == 0 ? null : _categories[_selectedCategory];
+    final query = _searchQuery.toLowerCase();
+    return docs.where((doc) {
+      final data = doc.data() as Map<String, dynamic>;
+      final name = (data['foodTruckName'] as String? ?? '').toLowerCase();
+      final types = List<String>.from(data['truckTypes'] as List? ?? []);
+      final address = (data['operatingAddress'] as String? ?? '').toLowerCase();
+      final matchesCat = cat == null || types.contains(cat);
+      final matchesSearch = query.isEmpty ||
+          name.contains(query) ||
+          types.any((t) => t.toLowerCase().contains(query)) ||
+          address.contains(query);
       return matchesCat && matchesSearch;
     }).toList();
   }
@@ -218,13 +175,6 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
         ],
       ),
     );
-  }
-
-  Future<void> _openDirections(double lat, double lng) async {
-    final uri = Uri.parse(
-      'https://www.google.com/maps/dir/?api=1&destination=$lat,$lng&travelmode=driving',
-    );
-    await launchUrl(uri, mode: LaunchMode.externalApplication);
   }
 
   // ── Top bar ──────────────────────────────────────────────────────────────────
@@ -358,8 +308,6 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
   // ── Bottom panel ─────────────────────────────────────────────────────────────
 
   Widget _buildBottomPanel() {
-    final filtered = _filtered;
-
     return Container(
       decoration: BoxDecoration(
         color: Colors.white,
@@ -389,50 +337,78 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
             ),
           ),
 
-          // Scrollable cards list
           Expanded(
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-              children: [
-                Text(
-                  'Recommended Trucks',
-                  style: TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.titleDark,
-                    letterSpacing: -0.3,
-                  ),
-                ),
-                const SizedBox(height: 14),
-                ...filtered.map((r) => Padding(
-                      padding: const EdgeInsets.only(bottom: 14),
-                      child: _RestaurantCard(
-                        restaurant: r,
-                        onReviewMenu: () => Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) {
-                              if (r.category == 'Pizza') {
+            child: StreamBuilder<QuerySnapshot>(
+              stream: _ownersStream,
+              builder: (context, snapshot) {
+                if (snapshot.connectionState == ConnectionState.waiting) {
+                  return const Center(
+                      child: CircularProgressIndicator(color: AppColors.sageDark));
+                }
+                final docs = snapshot.data?.docs ?? [];
+                final filtered = _filterDocs(docs);
+
+                if (filtered.isEmpty) {
+                  return Center(
+                    child: Text(
+                      _searchQuery.isNotEmpty
+                          ? 'No trucks match "$_searchQuery"'
+                          : 'No food trucks available yet.',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                          color: AppColors.textGray, fontSize: 15),
+                    ),
+                  );
+                }
+
+                return ListView(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+                  children: [
+                    const Text(
+                      'Recommended Trucks',
+                      style: TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.titleDark,
+                        letterSpacing: -0.3,
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    ...filtered.map((doc) {
+                      final data = doc.data() as Map<String, dynamic>;
+                      final types = List<String>.from(
+                          data['truckTypes'] as List? ?? []);
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 14),
+                        child: _TruckCard(
+                          data: data,
+                          onViewMenu: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(builder: (_) {
+                              if (types.contains('Pizza')) {
                                 return const PizzaDetailScreen();
                               }
-                              if (r.category == 'Dessert') {
+                              if (types.contains('Desserts')) {
                                 return const WaffleCartScreen();
                               }
                               return const TruckDetailScreen();
-                            },
+                            }),
+                          ),
+                          onBook: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => BookEventScreen(
+                                restaurantName:
+                                    data['foodTruckName'] ?? '',
+                              ),
+                            ),
                           ),
                         ),
-                        onBook: () => Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) =>
-                                BookEventScreen(restaurantName: r.name),
-                          ),
-                        ),
-                        onDirections: () => _openDirections(r.lat, r.lng),
-                      ),
-                    )),
-              ],
+                      );
+                    }),
+                  ],
+                );
+              },
             ),
           ),
         ],
@@ -486,53 +462,26 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
   }
 }
 
-// ── Data model ────────────────────────────────────────────────────────────────
+// ── Truck card (Firestore data) ───────────────────────────────────────────────
 
-class _Restaurant {
-  final String name;
-  final String cuisine;
-  final double rating;
-  final int reviews;
-  final String distance;
-  final double lat;
-  final double lng;
-  final String logoPath;   // circular logo
-  final String bannerPath; // wide banner / food photo
-  final String category;
-  final List<String> foodImages;
-
-  const _Restaurant({
-    required this.name,
-    required this.cuisine,
-    required this.rating,
-    required this.reviews,
-    required this.distance,
-    required this.lat,
-    required this.lng,
-    required this.logoPath,
-    required this.bannerPath,
-    required this.category,
-    required this.foodImages,
-  });
-}
-
-// ── Restaurant card (horizontal-scroll compact) ───────────────────────────────
-
-class _RestaurantCard extends StatelessWidget {
-  final _Restaurant restaurant;
-  final VoidCallback onReviewMenu;
+class _TruckCard extends StatelessWidget {
+  final Map<String, dynamic> data;
+  final VoidCallback onViewMenu;
   final VoidCallback onBook;
-  final VoidCallback onDirections;
 
-  const _RestaurantCard({
-    required this.restaurant,
-    required this.onReviewMenu,
+  const _TruckCard({
+    required this.data,
+    required this.onViewMenu,
     required this.onBook,
-    required this.onDirections,
   });
 
   @override
   Widget build(BuildContext context) {
+    final name = data['foodTruckName'] as String? ?? 'Food Truck';
+    final photoUrl = data['photoUrl'] as String? ?? '';
+    final types = List<String>.from(data['truckTypes'] as List? ?? []);
+    final address = data['operatingAddress'] as String? ?? '';
+
     return Container(
       width: double.infinity,
       decoration: BoxDecoration(
@@ -554,17 +503,20 @@ class _RestaurantCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Banner image — 160 px tall, full width, rounded top corners only
+          // Banner / photo
           ClipRRect(
             borderRadius:
                 const BorderRadius.vertical(top: Radius.circular(18)),
             child: SizedBox(
               height: 160,
               width: double.infinity,
-              child: Image.asset(
-                restaurant.bannerPath,
-                fit: BoxFit.cover,
-              ),
+              child: photoUrl.isNotEmpty
+                  ? Image.network(
+                      photoUrl,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => _bannerPlaceholder(types),
+                    )
+                  : _bannerPlaceholder(types),
             ),
           ),
 
@@ -573,7 +525,7 @@ class _RestaurantCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Small circular logo + name + cuisine
+                // Logo + name + types
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
@@ -581,10 +533,12 @@ class _RestaurantCard extends StatelessWidget {
                       child: SizedBox(
                         width: 44,
                         height: 44,
-                        child: Image.asset(
-                          restaurant.logoPath,
-                          fit: BoxFit.cover,
-                        ),
+                        child: photoUrl.isNotEmpty
+                            ? Image.network(photoUrl,
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, __, ___) =>
+                                    _logoPlaceholder())
+                            : _logoPlaceholder(),
                       ),
                     ),
                     const SizedBox(width: 10),
@@ -593,8 +547,8 @@ class _RestaurantCard extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            restaurant.name,
-                            style: TextStyle(
+                            name,
+                            style: const TextStyle(
                               fontSize: 15,
                               fontWeight: FontWeight.w700,
                               color: AppColors.titleDark,
@@ -604,8 +558,8 @@ class _RestaurantCard extends StatelessWidget {
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            restaurant.cuisine,
-                            style: TextStyle(
+                            types.isNotEmpty ? types.join(' • ') : 'Food Truck',
+                            style: const TextStyle(
                               fontSize: 11,
                               color: AppColors.textGray,
                             ),
@@ -617,109 +571,41 @@ class _RestaurantCard extends StatelessWidget {
                     ),
                   ],
                 ),
-                const SizedBox(height: 8),
-
-                // Rating + reviews + distance — one line
-                Row(
-                  children: [
-                    const Icon(Icons.star_border_rounded,
-                        size: 14, color: Color(0xFFF5C518)),
-                    const SizedBox(width: 3),
-                    Text(
-                      '${restaurant.rating}',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.titleDark,
+                if (address.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      const Icon(Icons.location_on_outlined,
+                          size: 13, color: AppColors.iconGray),
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: Text(
+                          address,
+                          style: const TextStyle(
+                              fontSize: 11, color: AppColors.textGray),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
-                    ),
-                    Text(
-                      ' (${restaurant.reviews} reviews)',
-                      style: TextStyle(
-                          fontSize: 11, color: AppColors.textGray),
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      restaurant.distance,
-                      style: TextStyle(
-                          fontSize: 11, color: AppColors.textGray),
-                    ),
-                  ],
-                ),
+                    ],
+                  ),
+                ],
                 const SizedBox(height: 10),
 
-                // Action buttons — View Menu + Book
+                // Action buttons
                 Row(
                   children: [
                     Expanded(
                       child: GestureDetector(
-                        onTap: onReviewMenu,
-                        child: Container(
-                          height: 36,
-                          decoration: BoxDecoration(
-                            gradient: const LinearGradient(
-                              colors: [
-                                AppColors.buttonYellow,
-                                AppColors.buttonYellowEnd,
-                              ],
-                            ),
-                            borderRadius: BorderRadius.circular(18),
-                            boxShadow: [
-                              BoxShadow(
-                                color: AppColors.buttonYellowEnd
-                                    .withValues(alpha: 0.25),
-                                blurRadius: 6,
-                                offset: const Offset(0, 2),
-                              ),
-                            ],
-                          ),
-                          child: Center(
-                            child: Text(
-                              'View Menu',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.titleDark,
-                              ),
-                            ),
-                          ),
-                        ),
+                        onTap: onViewMenu,
+                        child: _actionButton('View Menu'),
                       ),
                     ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: GestureDetector(
                         onTap: onBook,
-                        child: Container(
-                          height: 36,
-                          decoration: BoxDecoration(
-                            gradient: const LinearGradient(
-                              colors: [
-                                AppColors.buttonYellow,
-                                AppColors.buttonYellowEnd,
-                              ],
-                            ),
-                            borderRadius: BorderRadius.circular(18),
-                            boxShadow: [
-                              BoxShadow(
-                                color: AppColors.buttonYellowEnd
-                                    .withValues(alpha: 0.25),
-                                blurRadius: 6,
-                                offset: const Offset(0, 2),
-                              ),
-                            ],
-                          ),
-                          child: Center(
-                            child: Text(
-                              'Book',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.titleDark,
-                              ),
-                            ),
-                          ),
-                        ),
+                        child: _actionButton('Book'),
                       ),
                     ),
                   ],
@@ -729,6 +615,66 @@ class _RestaurantCard extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+
+  Widget _actionButton(String label) {
+    return Container(
+      height: 36,
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [AppColors.buttonYellow, AppColors.buttonYellowEnd],
+        ),
+        borderRadius: BorderRadius.circular(18),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.buttonYellowEnd.withValues(alpha: 0.25),
+            blurRadius: 6,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Center(
+        child: Text(
+          label,
+          style: const TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w700,
+            color: AppColors.titleDark,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _bannerPlaceholder(List<String> types) {
+    return Container(
+      color: AppColors.sageDark.withValues(alpha: 0.12),
+      child: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.storefront_outlined,
+                size: 48, color: AppColors.sageDark),
+            if (types.isNotEmpty)
+              Text(
+                types.first,
+                style: const TextStyle(
+                    color: AppColors.sageDark,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 13),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _logoPlaceholder() {
+    return Container(
+      color: AppColors.sageDark.withValues(alpha: 0.15),
+      child: const Icon(Icons.storefront_outlined,
+          color: AppColors.sageDark, size: 24),
     );
   }
 }
