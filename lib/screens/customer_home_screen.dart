@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
@@ -18,10 +19,13 @@ class CustomerHomeScreen extends StatefulWidget {
 }
 
 class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
-  int _selectedCategory = 0; // 0 = All, 1 = Tacos, 2 = Pizza, 3 = Waffles
+  int _selectedCategory = 0;
   int _bottomNavIndex = 0;
   String _searchQuery = '';
   final TextEditingController _searchController = TextEditingController();
+
+  List<QueryDocumentSnapshot> _allOwners = [];
+  StreamSubscription? _ownersSub;
 
   // Mini-map markers
   Set<Marker> _miniMarkers = {};
@@ -30,6 +34,12 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
   void initState() {
     super.initState();
     _buildMiniMarkers();
+    _ownersSub = FirebaseFirestore.instance
+        .collection('owners')
+        .snapshots()
+        .listen((snap) {
+      if (mounted) setState(() => _allOwners = snap.docs);
+    });
   }
 
   void _buildMiniMarkers() {
@@ -68,28 +78,34 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
     'Sandwiches', 'Grills', 'Fries', 'Tea',
   ];
 
-  Stream<QuerySnapshot> get _ownersStream =>
-      FirebaseFirestore.instance.collection('owners').snapshots();
-
-  List<QueryDocumentSnapshot> _filterDocs(List<QueryDocumentSnapshot> docs) {
+  // Filter by category only (for Recommended Trucks)
+  List<QueryDocumentSnapshot> _filterByCategory(List<QueryDocumentSnapshot> docs) {
     final cat = _selectedCategory == 0 ? null : _categories[_selectedCategory];
+    return docs.where((doc) {
+      final data = doc.data() as Map<String, dynamic>;
+      final types = List<String>.from(data['truckTypes'] as List? ?? []);
+      return cat == null || types.contains(cat);
+    }).toList();
+  }
+
+  // Filter by search query only (for search dropdown)
+  List<QueryDocumentSnapshot> _filterBySearch(List<QueryDocumentSnapshot> docs) {
     final query = _searchQuery.toLowerCase();
+    if (query.isEmpty) return [];
     return docs.where((doc) {
       final data = doc.data() as Map<String, dynamic>;
       final name = (data['foodTruckName'] as String? ?? '').toLowerCase();
       final types = List<String>.from(data['truckTypes'] as List? ?? []);
       final address = (data['operatingAddress'] as String? ?? '').toLowerCase();
-      final matchesCat = cat == null || types.contains(cat);
-      final matchesSearch = query.isEmpty ||
-          name.contains(query) ||
+      return name.contains(query) ||
           types.any((t) => t.toLowerCase().contains(query)) ||
           address.contains(query);
-      return matchesCat && matchesSearch;
     }).toList();
   }
 
   @override
   void dispose() {
+    _ownersSub?.cancel();
     _searchController.dispose();
     super.dispose();
   }
@@ -111,6 +127,8 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
   }
 
   Widget _buildHomeBody() {
+    final isSearching = _searchQuery.isNotEmpty;
+
     return SafeArea(
       bottom: false,
       child: Column(
@@ -120,60 +138,115 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
           const SizedBox(height: 10),
           _buildSearchBar(),
           const SizedBox(height: 10),
-          _buildCategoryChips(),
-          const SizedBox(height: 8),
 
-          // Inline Google Map — tappable → opens full MapScreen
-          GestureDetector(
-            onTap: () => Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const MapScreen()),
-            ),
-            child: SizedBox(
-              height: 220,
-              child: Stack(
-                children: [
-                  AbsorbPointer(
-                    child: _MiniMapView(markers: _miniMarkers),
-                  ),
+          // Show search results below the bar when typing
+          if (isSearching)
+            Expanded(child: _buildSearchResults())
+          else ...[
+            _buildCategoryChips(),
+            const SizedBox(height: 8),
 
-                  // "Tap to expand" hint overlay
-                  Positioned(
-                    bottom: 8,
-                    right: 8,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.50),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: const Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.open_in_full,
-                              size: 11, color: Colors.white),
-                          SizedBox(width: 4),
-                          Text(
-                            'Tap to expand',
-                            style: TextStyle(
-                              fontSize: 10,
-                              color: Colors.white,
-                              fontWeight: FontWeight.w500,
+            // Inline Google Map
+            GestureDetector(
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const MapScreen()),
+              ),
+              child: SizedBox(
+                height: 220,
+                child: Stack(
+                  children: [
+                    AbsorbPointer(
+                      child: _MiniMapView(markers: _miniMarkers),
+                    ),
+                    Positioned(
+                      bottom: 8,
+                      right: 8,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.50),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.open_in_full,
+                                size: 11, color: Colors.white),
+                            SizedBox(width: 4),
+                            Text(
+                              'Tap to expand',
+                              style: TextStyle(
+                                fontSize: 10,
+                                color: Colors.white,
+                                fontWeight: FontWeight.w500,
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
-          ),
 
-          Expanded(child: _buildBottomPanel()),
+            Expanded(child: _buildBottomPanel()),
+          ],
         ],
       ),
+    );
+  }
+
+  // ── Search results dropdown ───────────────────────────────────────────────────
+
+  Widget _buildSearchResults() {
+    final results = _filterBySearch(_allOwners);
+
+    if (results.isEmpty) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.search_off, size: 48, color: AppColors.iconGray),
+            const SizedBox(height: 12),
+            Text(
+              'No trucks found for "$_searchQuery"',
+              style: const TextStyle(color: AppColors.textGray, fontSize: 15),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return ListView.separated(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+      itemCount: results.length,
+      separatorBuilder: (_, __) => const SizedBox(height: 10),
+      itemBuilder: (_, i) {
+        final doc = results[i];
+        final data = doc.data() as Map<String, dynamic>;
+        final types = List<String>.from(data['truckTypes'] as List? ?? []);
+        return _TruckCard(
+          data: data,
+          onViewMenu: () => Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) {
+              if (types.contains('Pizza')) return const PizzaDetailScreen();
+              if (types.contains('Desserts')) return const WaffleCartScreen();
+              return const TruckDetailScreen();
+            }),
+          ),
+          onBook: () => Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => BookEventScreen(
+                  restaurantName: data['foodTruckName'] ?? ''),
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -338,24 +411,21 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
           ),
 
           Expanded(
-            child: StreamBuilder<QuerySnapshot>(
-              stream: _ownersStream,
-              builder: (context, snapshot) {
-                if (snapshot.connectionState == ConnectionState.waiting) {
+            child: Builder(
+              builder: (context) {
+                final filtered = _filterByCategory(_allOwners);
+
+                if (_allOwners.isEmpty) {
                   return const Center(
                       child: CircularProgressIndicator(color: AppColors.sageDark));
                 }
-                final docs = snapshot.data?.docs ?? [];
-                final filtered = _filterDocs(docs);
 
                 if (filtered.isEmpty) {
-                  return Center(
+                  return const Center(
                     child: Text(
-                      _searchQuery.isNotEmpty
-                          ? 'No trucks match "$_searchQuery"'
-                          : 'No food trucks available yet.',
+                      'No trucks in this category yet.',
                       textAlign: TextAlign.center,
-                      style: const TextStyle(
+                      style: TextStyle(
                           color: AppColors.textGray, fontSize: 15),
                     ),
                   );
@@ -364,14 +434,43 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
                 return ListView(
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
                   children: [
-                    const Text(
-                      'Recommended Trucks',
-                      style: TextStyle(
-                        fontSize: 22,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.titleDark,
-                        letterSpacing: -0.3,
-                      ),
+                    Row(
+                      children: [
+                        const Text(
+                          'Recommended Trucks',
+                          style: TextStyle(
+                            fontSize: 22,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.titleDark,
+                            letterSpacing: -0.3,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: AppColors.sageDark.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.auto_awesome,
+                                  size: 11, color: AppColors.sageDark),
+                              SizedBox(width: 3),
+                              Text(
+                                'AI Picks Soon',
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.sageDark,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
                     const SizedBox(height: 14),
                     ...filtered.map((doc) {
