@@ -9,12 +9,18 @@ class ContactUsScreen extends StatefulWidget {
 }
 
 class _ContactUsScreenState extends State<ContactUsScreen> {
-  final _nameController = TextEditingController();
-  final _emailController = TextEditingController();
+  final _nameController    = TextEditingController();
+  final _emailController   = TextEditingController();
   final _subjectController = TextEditingController();
   final _messageController = TextEditingController();
 
   static const Color _orange = Color(0xFFE87B3A);
+
+  bool get _allFilled =>
+      _nameController.text.trim().isNotEmpty &&
+      _emailController.text.trim().isNotEmpty &&
+      _subjectController.text.trim().isNotEmpty &&
+      _messageController.text.trim().isNotEmpty;
 
   @override
   void dispose() {
@@ -23,6 +29,39 @@ class _ContactUsScreenState extends State<ContactUsScreen> {
     _subjectController.dispose();
     _messageController.dispose();
     super.dispose();
+  }
+
+  void _send() {
+    final email = _emailController.text.trim();
+    final emailValid = RegExp(r'^[^@]+@[^@]+\.[^@]+').hasMatch(email);
+    if (!emailValid) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text('Please enter a valid email address.'),
+          backgroundColor: Colors.redAccent,
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(10)),
+        ),
+      );
+      return;
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: const Text(
+            "Message sent! We'll get back to you as soon as possible."),
+        backgroundColor: AppColors.sageDark,
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(10),
+        ),
+      ),
+    );
+    _nameController.clear();
+    _emailController.clear();
+    _subjectController.clear();
+    _messageController.clear();
+    setState(() {});
   }
 
   @override
@@ -65,7 +104,6 @@ class _ContactUsScreenState extends State<ContactUsScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Your Name
             _buildLabel('Your Name'),
             _buildField(
               controller: _nameController,
@@ -73,7 +111,6 @@ class _ContactUsScreenState extends State<ContactUsScreen> {
             ),
             const SizedBox(height: 16),
 
-            // Your Email
             _buildLabel('Your Email'),
             _buildField(
               controller: _emailController,
@@ -82,7 +119,6 @@ class _ContactUsScreenState extends State<ContactUsScreen> {
             ),
             const SizedBox(height: 16),
 
-            // Subject
             _buildLabel('Subject'),
             _buildField(
               controller: _subjectController,
@@ -90,7 +126,6 @@ class _ContactUsScreenState extends State<ContactUsScreen> {
             ),
             const SizedBox(height: 16),
 
-            // How can we help?
             _buildLabel('How can we help?'),
             _buildField(
               controller: _messageController,
@@ -101,23 +136,14 @@ class _ContactUsScreenState extends State<ContactUsScreen> {
 
             // Send button
             GestureDetector(
-              onTap: () {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: const Text('Message sent!'),
-                    backgroundColor: AppColors.sageDark,
-                    behavior: SnackBarBehavior.floating,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                  ),
-                );
-              },
+              onTap: _allFilled ? _send : null,
               child: Container(
                 width: double.infinity,
                 height: 54,
                 decoration: BoxDecoration(
-                  color: _orange,
+                  color: _allFilled
+                      ? _orange
+                      : _orange.withValues(alpha: 0.4),
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: const Center(
@@ -169,6 +195,7 @@ class _ContactUsScreenState extends State<ContactUsScreen> {
         controller: controller,
         maxLines: maxLines,
         keyboardType: keyboardType,
+        onChanged: (_) => setState(() {}),
         style: TextStyle(fontSize: 14, color: AppColors.titleDark),
         decoration: InputDecoration(
           hintText: hint,
