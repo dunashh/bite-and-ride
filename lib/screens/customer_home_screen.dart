@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import '../theme/app_colors.dart';
 import 'truck_detail_screen.dart';
-import 'pizza_detail_screen.dart';
 import 'book_event_screen.dart';
 import 'booking_history_screen.dart';
 import 'account_screen.dart';
@@ -232,11 +231,14 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
           data: data,
           onViewMenu: () => Navigator.push(
             context,
-            MaterialPageRoute(builder: (_) {
-              if (types.contains('Pizza')) return const PizzaDetailScreen();
-              if (types.contains('Desserts')) return const WaffleCartScreen();
-              return const TruckDetailScreen();
-            }),
+            MaterialPageRoute(
+              builder: (_) => CustomerMenuScreen(
+                ownerId: doc.id,
+                truckName: data['foodTruckName'] as String? ?? 'Food Truck',
+                truckPhotoUrl: data['photoUrl'] as String? ?? '',
+                truckTypes: types,
+              ),
+            ),
           ),
           onBook: () => Navigator.push(
             context,
@@ -483,15 +485,14 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
                           data: data,
                           onViewMenu: () => Navigator.push(
                             context,
-                            MaterialPageRoute(builder: (_) {
-                              if (types.contains('Pizza')) {
-                                return const PizzaDetailScreen();
-                              }
-                              if (types.contains('Desserts')) {
-                                return const WaffleCartScreen();
-                              }
-                              return const TruckDetailScreen();
-                            }),
+                            MaterialPageRoute(
+                              builder: (_) => CustomerMenuScreen(
+                                ownerId: doc.id,
+                                truckName: data['foodTruckName'] as String? ?? 'Food Truck',
+                                truckPhotoUrl: data['photoUrl'] as String? ?? '',
+                                truckTypes: types,
+                              ),
+                            ),
                           ),
                           onBook: () => Navigator.push(
                             context,
