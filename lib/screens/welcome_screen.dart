@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../theme/app_colors.dart';
-import 'customer_signup_screen.dart';
+import 'customer_login_screen.dart';
 import 'owner_login_page.dart';
 import 'admin_login_screen.dart';
 
@@ -103,7 +103,7 @@ class WelcomeScreen extends StatelessWidget {
                           onTap: () => Navigator.push(
                             context,
                             MaterialPageRoute(
-                              builder: (_) => const CustomerSignupScreen(),
+                              builder: (_) => const CustomerLoginScreen(),
                             ),
                           ),
                         ),

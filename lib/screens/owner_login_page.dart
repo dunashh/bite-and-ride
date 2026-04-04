@@ -1,10 +1,8 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import '../theme/app_colors.dart';
-import '../widgets/error_text.dart';
 import 'owner_signup_screen.dart';
 import 'owner_main_screen.dart';
-import 'owner_forgot_password_screen.dart';
 
 class OwnerLoginPage extends StatefulWidget {
   const OwnerLoginPage({super.key});
@@ -19,7 +17,6 @@ class _OwnerLoginPageState extends State<OwnerLoginPage>
   final _passwordController = TextEditingController();
 
   bool _obscurePassword = true;
-  bool _emailInvalid    = false;
   bool _isLoading       = false;
 
   late AnimationController _animController;
@@ -47,22 +44,49 @@ class _OwnerLoginPageState extends State<OwnerLoginPage>
     super.dispose();
   }
 
-  void _validateEmail(String v) {
-    setState(() {
-      _emailInvalid = v.isNotEmpty &&
-          !RegExp(r'^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$').hasMatch(v);
-    });
+  void _showError(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: Colors.redAccent,
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  String _friendlyError(String code) {
+    switch (code) {
+      case 'user-not-found':
+        return 'No account found with this email.';
+      case 'wrong-password':
+      case 'invalid-credential':
+        return 'Incorrect email or password.';
+      case 'invalid-email':
+        return 'Please enter a valid email address.';
+      case 'user-disabled':
+        return 'This account has been disabled.';
+      case 'too-many-requests':
+        return 'Too many attempts. Please try again later.';
+      default:
+        return 'Login failed. Please try again.';
+    }
   }
 
   Future<void> _login() async {
-    if (_emailInvalid || _emailController.text.isEmpty || _passwordController.text.isEmpty) return;
+    final email = _emailController.text.trim();
+    final password = _passwordController.text;
+
+    if (email.isEmpty || password.isEmpty) {
+      _showError('Please enter your email and password.');
+      return;
+    }
 
     setState(() => _isLoading = true);
 
     try {
       await FirebaseAuth.instance.signInWithEmailAndPassword(
-        email: _emailController.text.trim(),
-        password: _passwordController.text.trim(),
+        email: email,
+        password: password,
       );
 
       if (!mounted) return;
@@ -72,17 +96,106 @@ class _OwnerLoginPageState extends State<OwnerLoginPage>
         (_) => false,
       );
     } on FirebaseAuthException catch (e) {
-      String message = 'Login failed. Please try again.';
-      if (e.code == 'user-not-found') message = 'No account found with this email.';
-      if (e.code == 'wrong-password') message = 'Incorrect password.';
-
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(message)),
-      );
+
+      if (e.code == 'wrong-password' || e.code == 'invalid-credential') {
+        try {
+          final methods =
+              await FirebaseAuth.instance.fetchSignInMethodsForEmail(email);
+          if (!mounted) return;
+          if (methods.isEmpty) {
+            _showError('This email is not registered. Please sign up first.');
+          } else {
+            _showError('Incorrect password. Please try again.');
+          }
+        } catch (_) {
+          _showError('Incorrect email or password.');
+        }
+      } else {
+        _showError(_friendlyError(e.code));
+      }
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
+  }
+
+  void _forgotPassword() {
+    final resetEmailController = TextEditingController();
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: Text(
+            'Reset Password',
+            style: TextStyle(fontWeight: FontWeight.w700, color: AppColors.titleDark),
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'Enter your email and we\'ll send you a password reset link.',
+                style: TextStyle(color: AppColors.placeholder, fontSize: 13),
+              ),
+              const SizedBox(height: 14),
+              Container(
+                decoration: BoxDecoration(
+                  color: AppColors.white,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: AppColors.inputBorder, width: 1.5),
+                ),
+                child: TextField(
+                  controller: resetEmailController,
+                  onChanged: (_) => setDialogState(() {}),
+                  keyboardType: TextInputType.emailAddress,
+                  style: TextStyle(fontSize: 14, color: AppColors.titleDark),
+                  decoration: InputDecoration(
+                    prefixIcon: Icon(Icons.email_outlined, color: AppColors.iconGray, size: 20),
+                    hintText: 'Email',
+                    hintStyle: TextStyle(color: AppColors.placeholder, fontSize: 14),
+                    border: InputBorder.none,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: Text('Cancel', style: TextStyle(color: AppColors.placeholder)),
+            ),
+            TextButton(
+              onPressed: resetEmailController.text.trim().isEmpty
+                  ? null
+                  : () async {
+                      final email = resetEmailController.text.trim();
+                      Navigator.pop(ctx);
+                      try {
+                        await FirebaseAuth.instance.sendPasswordResetEmail(email: email);
+                        if (!mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text('Reset link sent to $email'),
+                            backgroundColor: AppColors.sageDark,
+                            behavior: SnackBarBehavior.floating,
+                          ),
+                        );
+                      } on FirebaseAuthException catch (e) {
+                        if (!mounted) return;
+                        _showError(_friendlyError(e.code));
+                      }
+                    },
+              child: Text(
+                'Send',
+                style: TextStyle(color: AppColors.sageDark, fontWeight: FontWeight.w700),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   void _goToSignUp() {
@@ -173,17 +286,11 @@ class _OwnerLoginPageState extends State<OwnerLoginPage>
                     TextField(
                       controller: _emailController,
                       keyboardType: TextInputType.emailAddress,
-                      onChanged: _validateEmail,
                       decoration: appInputDecoration(
                         hint: 'Email',
                         prefixIcon: Icons.email_outlined,
                       ),
                     ),
-                    if (_emailInvalid)
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: ErrorText('Please enter a valid email address.'),
-                      ),
                     const SizedBox(height: 12),
                     TextField(
                       controller: _passwordController,
@@ -242,12 +349,7 @@ class _OwnerLoginPageState extends State<OwnerLoginPage>
                     ),
                     const SizedBox(height: 14),
                     GestureDetector(
-                      onTap: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => const OwnerForgotPasswordScreen(),
-                        ),
-                      ),
+                      onTap: _forgotPassword,
                       child: const Text(
                         'Forgot Password?',
                         style: TextStyle(

@@ -1,9 +1,8 @@
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/services.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import '../theme/app_colors.dart';
-import '../widgets/error_text.dart';
-import '../widgets/field_label.dart';
 import '../widgets/section_header.dart';
 import 'owner_main_screen.dart';
 
@@ -29,9 +28,16 @@ class _OwnerSignupScreenState extends State<OwnerSignupScreen> {
 
   bool _obscurePassword        = true;
   bool _obscureConfirmPassword = true;
-  bool _passwordMismatch       = false;
-  bool _emailInvalid           = false;
   bool _isLoading              = false;
+
+  String? _nameError;
+  String? _emailError;
+  String? _phoneError;
+  String? _passwordError;
+  String? _confirmError;
+  String? _truckNameError;
+  String? _truckNumberError;
+  String? _addressError;
 
   final Set<String> _selectedTruckTypes = {};
 
@@ -64,47 +70,83 @@ class _OwnerSignupScreenState extends State<OwnerSignupScreen> {
     super.dispose();
   }
 
-  void _validateEmail(String v) {
-    setState(() {
-      _emailInvalid = v.isNotEmpty &&
-          !RegExp(r'^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$').hasMatch(v);
-    });
+  void _showError(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: Colors.redAccent,
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
   }
 
-  void _validatePasswords() {
+  bool _validate() {
+    final email = _emailController.text.trim();
+    final password = _passwordController.text;
     setState(() {
-      _passwordMismatch = _confirmPasswordController.text.isNotEmpty &&
-          _passwordController.text != _confirmPasswordController.text;
+      _nameError = _fullNameController.text.trim().isEmpty ? 'Please enter your full name.' : null;
+      _emailError = email.isEmpty
+          ? 'Please enter your email.'
+          : !RegExp(r'^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$').hasMatch(email)
+              ? 'Please enter a valid email address.'
+              : null;
+      _phoneError = _phoneController.text.trim().isEmpty ? 'Please enter your phone number.' : null;
+      _passwordError = password.isEmpty
+          ? 'Please enter a password.'
+          : password.length < 6
+              ? 'Password must be at least 6 characters.'
+              : null;
+      _confirmError = _confirmPasswordController.text.isEmpty
+          ? 'Please confirm your password.'
+          : _confirmPasswordController.text != password
+              ? 'Passwords do not match.'
+              : null;
+      _truckNameError = _foodTruckNameController.text.trim().isEmpty
+          ? 'Please enter your food truck name.'
+          : null;
+      _truckNumberError = _foodTruckNumberController.text.trim().isEmpty
+          ? 'Please enter your food truck number.'
+          : null;
+      _addressError = _operatingAddressController.text.trim().isEmpty
+          ? 'Please enter your operating address.'
+          : null;
     });
+    return _nameError == null && _emailError == null && _phoneError == null &&
+        _passwordError == null && _confirmError == null &&
+        _truckNameError == null && _truckNumberError == null && _addressError == null;
   }
 
   Future<void> _submit() async {
-    _validatePasswords();
-    if (_passwordMismatch || _emailInvalid) return;
-    if (_emailController.text.isEmpty || _passwordController.text.isEmpty) return;
+    if (!_validate()) return;
+
+    final fullName = _fullNameController.text.trim();
+    final email = _emailController.text.trim();
+    final phone = _phoneController.text.trim();
+    final password = _passwordController.text;
+    final foodTruckName = _foodTruckNameController.text.trim();
 
     setState(() => _isLoading = true);
 
     try {
       final credential = await FirebaseAuth.instance.createUserWithEmailAndPassword(
-        email: _emailController.text.trim(),
-        password: _passwordController.text.trim(),
+        email: email,
+        password: password,
       );
 
       await FirebaseFirestore.instance
           .collection('owners')
           .doc(credential.user!.uid)
           .set({
-        'fullName':        _fullNameController.text.trim(),
-        'email':           _emailController.text.trim(),
-        'phone':           _phoneController.text.trim(),
-        'foodTruckName':   _foodTruckNameController.text.trim(),
-        'foodTruckNumber': _foodTruckNumberController.text.trim(),
-        'truckTypes':      _selectedTruckTypes.toList(),
-        'operatingAddress':_operatingAddressController.text.trim(),
-        'photoUrl':        _photoUrlController.text.trim(),
-        'role':            'owner',
-        'createdAt':       FieldValue.serverTimestamp(),
+        'fullName':         fullName,
+        'email':            email,
+        'phone':            phone,
+        'foodTruckName':    foodTruckName,
+        'foodTruckNumber':  _foodTruckNumberController.text.trim(),
+        'truckTypes':       _selectedTruckTypes.toList(),
+        'operatingAddress': _operatingAddressController.text.trim(),
+        'photoUrl':         _photoUrlController.text.trim(),
+        'role':             'owner',
+        'createdAt':        FieldValue.serverTimestamp(),
       });
 
       if (!mounted) return;
@@ -114,14 +156,20 @@ class _OwnerSignupScreenState extends State<OwnerSignupScreen> {
         (_) => false,
       );
     } on FirebaseAuthException catch (e) {
-      String message = 'Sign up failed. Please try again.';
-      if (e.code == 'email-already-in-use') message = 'This email is already registered.';
-      if (e.code == 'weak-password') message = 'Password must be at least 6 characters.';
-
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(message)),
-      );
+      String message;
+      if (e.code == 'email-already-in-use') {
+        message = 'This email is already registered.';
+      } else if (e.code == 'weak-password') {
+        message = 'Password must be at least 6 characters.';
+      } else if (e.code == 'invalid-email') {
+        message = 'Please enter a valid email address.';
+      } else {
+        message = 'Something went wrong. Please try again.';
+      }
+      _showError(message);
+    } catch (e) {
+      _showError('Something went wrong. Please try again.');
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -149,7 +197,7 @@ class _OwnerSignupScreenState extends State<OwnerSignupScreen> {
         ),
       ),
       body: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
         child: Form(
           key: _formKey,
           child: Column(
@@ -160,101 +208,73 @@ class _OwnerSignupScreenState extends State<OwnerSignupScreen> {
               const SectionHeader('Personal Information'),
               const SizedBox(height: 12),
 
-              FieldLabel('Full Name'),
-              TextField(
+              _buildLabel('Full Name'),
+              _buildInputField(
                 controller: _fullNameController,
-                decoration: appInputDecoration(
-                  hint: 'e.g. John Smith',
-                  prefixIcon: Icons.person_outline,
-                ),
+                icon: Icons.person_outline,
+                hint: 'e.g. John Smith',
+                errorText: _nameError,
+                onClearError: () => setState(() => _nameError = null),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 14),
 
-              FieldLabel('Email Address'),
-              TextField(
+              _buildLabel('Email Address'),
+              _buildInputField(
                 controller: _emailController,
+                icon: Icons.email_outlined,
+                hint: 'e.g. owner@company.com',
                 keyboardType: TextInputType.emailAddress,
-                onChanged: _validateEmail,
-                decoration: appInputDecoration(
-                  hint: 'e.g. owner@company.com',
-                  prefixIcon: Icons.email_outlined,
-                ),
+                errorText: _emailError,
+                onClearError: () => setState(() => _emailError = null),
               ),
-              if (_emailInvalid) ErrorText('Please enter a valid email address.'),
-              const SizedBox(height: 12),
+              const SizedBox(height: 14),
 
-              FieldLabel('Phone Number'),
-              TextField(
+              _buildLabel('Phone Number'),
+              _buildInputField(
                 controller: _phoneController,
+                icon: Icons.phone_outlined,
+                hint: 'e.g. +966 50 000 0000',
                 keyboardType: TextInputType.phone,
-                decoration: appInputDecoration(
-                  hint: 'e.g. +966 50 000 0000',
-                  prefixIcon: Icons.phone_outlined,
-                ),
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                errorText: _phoneError,
+                onClearError: () => setState(() => _phoneError = null),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 14),
 
-              FieldLabel('Profile Photo URL'),
-              TextField(
+              _buildLabel('Profile Photo URL'),
+              _buildInputField(
                 controller: _photoUrlController,
+                icon: Icons.link_outlined,
+                hint: 'https://example.com/photo.jpg',
                 keyboardType: TextInputType.url,
-                decoration: appInputDecoration(
-                  hint: 'https://example.com/photo.jpg',
-                  prefixIcon: Icons.link_outlined,
-                ),
               ),
               const SizedBox(height: 6),
               const Text(
                 'Paste a link to your profile photo (optional)',
                 style: TextStyle(fontSize: 11, color: AppColors.placeholder),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 14),
 
-              FieldLabel('Password'),
-              TextField(
+              _buildLabel('Password'),
+              _buildPasswordField(
                 controller: _passwordController,
-                obscureText: _obscurePassword,
-                onChanged: (_) => _validatePasswords(),
-                decoration: appInputDecoration(
-                  hint: '••••••••',
-                  prefixIcon: Icons.lock_outline,
-                  suffixIcon: IconButton(
-                    icon: Icon(
-                      _obscurePassword
-                          ? Icons.visibility_off_outlined
-                          : Icons.visibility_outlined,
-                      color: AppColors.iconGray,
-                      size: 20,
-                    ),
-                    onPressed: () =>
-                        setState(() => _obscurePassword = !_obscurePassword),
-                  ),
-                ),
+                hint: '••••••••',
+                obscure: _obscurePassword,
+                onToggle: () => setState(() => _obscurePassword = !_obscurePassword),
+                errorText: _passwordError,
+                onClearError: () => setState(() => _passwordError = null),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 14),
 
-              FieldLabel('Confirm Password'),
-              TextField(
+              _buildLabel('Confirm Password'),
+              _buildPasswordField(
                 controller: _confirmPasswordController,
-                obscureText: _obscureConfirmPassword,
-                onChanged: (_) => _validatePasswords(),
-                decoration: appInputDecoration(
-                  hint: '••••••••',
-                  prefixIcon: Icons.lock_outline,
-                  suffixIcon: IconButton(
-                    icon: Icon(
-                      _obscureConfirmPassword
-                          ? Icons.visibility_off_outlined
-                          : Icons.visibility_outlined,
-                      color: AppColors.iconGray,
-                      size: 20,
-                    ),
-                    onPressed: () => setState(
-                        () => _obscureConfirmPassword = !_obscureConfirmPassword),
-                  ),
-                ),
+                hint: '••••••••',
+                obscure: _obscureConfirmPassword,
+                onToggle: () => setState(() => _obscureConfirmPassword = !_obscureConfirmPassword),
+                errorText: _confirmError,
+                onClearError: () => setState(() => _confirmError = null),
               ),
-              if (_passwordMismatch) ErrorText('Passwords do not match.'),
 
               const SizedBox(height: 24),
 
@@ -262,27 +282,27 @@ class _OwnerSignupScreenState extends State<OwnerSignupScreen> {
               const SectionHeader('Business Information', showAccent: true),
               const SizedBox(height: 12),
 
-              FieldLabel('Food Truck Name'),
-              TextField(
+              _buildLabel('Food Truck Name'),
+              _buildInputField(
                 controller: _foodTruckNameController,
-                decoration: appInputDecoration(
-                  hint: 'Enter your food truck name',
-                  prefixIcon: Icons.storefront_outlined,
-                ),
+                icon: Icons.storefront_outlined,
+                hint: 'Enter your food truck name',
+                errorText: _truckNameError,
+                onClearError: () => setState(() => _truckNameError = null),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 14),
 
-              FieldLabel('Food Truck Number'),
-              TextField(
+              _buildLabel('Food Truck Number'),
+              _buildInputField(
                 controller: _foodTruckNumberController,
-                decoration: appInputDecoration(
-                  hint: 'e.g. MFT-00001',
-                  prefixIcon: Icons.confirmation_number_outlined,
-                ),
+                icon: Icons.confirmation_number_outlined,
+                hint: 'e.g. MFT-00001',
+                errorText: _truckNumberError,
+                onClearError: () => setState(() => _truckNumberError = null),
               ),
               const SizedBox(height: 12),
 
-              FieldLabel('Truck Type'),
+              _buildLabel('Truck Type'),
               const Text(
                 'Select all that apply',
                 style: TextStyle(fontSize: 11, color: AppColors.placeholder),
@@ -344,28 +364,33 @@ class _OwnerSignupScreenState extends State<OwnerSignupScreen> {
               ),
               const SizedBox(height: 12),
 
-              FieldLabel('Operating Address'),
-              TextField(
+              _buildLabel('Operating Address'),
+              _buildInputField(
                 controller: _operatingAddressController,
-                decoration: appInputDecoration(
-                  hint: 'e.g. King Fahd Road, Riyadh',
-                  prefixIcon: Icons.location_on_outlined,
-                ),
+                icon: Icons.location_on_outlined,
+                hint: 'e.g. King Fahd Road, Riyadh',
+                errorText: _addressError,
+                onClearError: () => setState(() => _addressError = null),
               ),
               const SizedBox(height: 28),
 
               // ── Submit ─────────────────────────────────────────
               SizedBox(
                 width: double.infinity,
-                height: 52,
+                height: 54,
                 child: DecoratedBox(
                   decoration: BoxDecoration(
                     gradient: const LinearGradient(
                       colors: [AppColors.buttonYellow, AppColors.buttonYellowEnd],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
                     ),
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(30),
+                    boxShadow: [
+                      BoxShadow(
+                        color: AppColors.buttonYellowEnd.withValues(alpha: 0.4),
+                        blurRadius: 12,
+                        offset: const Offset(0, 4),
+                      ),
+                    ],
                   ),
                   child: ElevatedButton(
                     onPressed: _isLoading ? null : _submit,
@@ -374,16 +399,16 @@ class _OwnerSignupScreenState extends State<OwnerSignupScreen> {
                       shadowColor: Colors.transparent,
                       foregroundColor: AppColors.titleDark,
                       shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12)),
+                          borderRadius: BorderRadius.circular(30)),
                       elevation: 0,
                     ),
                     child: _isLoading
                         ? const CircularProgressIndicator(color: AppColors.titleDark)
                         : const Text(
-                            'Create Owner Account',
+                            'Sign Up',
                             style: TextStyle(
                               fontWeight: FontWeight.bold,
-                              fontSize: 15,
+                              fontSize: 18,
                               color: AppColors.titleDark,
                             ),
                           ),
@@ -419,6 +444,140 @@ class _OwnerSignupScreenState extends State<OwnerSignupScreen> {
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildLabel(String text) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Text(
+        text,
+        style: const TextStyle(
+          fontSize: 14,
+          fontWeight: FontWeight.w600,
+          color: AppColors.labelDark,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildInputField({
+    required TextEditingController controller,
+    required IconData icon,
+    required String hint,
+    TextInputType keyboardType = TextInputType.text,
+    ValueChanged<String>? onChanged,
+    List<TextInputFormatter>? inputFormatters,
+    String? errorText,
+    VoidCallback? onClearError,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          decoration: BoxDecoration(
+            color: AppColors.white,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: errorText != null ? Colors.redAccent : AppColors.inputBorder,
+              width: 1.5,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.04),
+                blurRadius: 6,
+                offset: const Offset(0, 2),
+              ),
+            ],
+          ),
+          child: TextField(
+            controller: controller,
+            keyboardType: keyboardType,
+            inputFormatters: inputFormatters,
+            onChanged: (v) {
+              if (onClearError != null) onClearError();
+              if (onChanged != null) onChanged(v);
+            },
+            style: const TextStyle(fontSize: 14, color: AppColors.titleDark),
+            decoration: InputDecoration(
+              prefixIcon: Icon(icon, color: AppColors.iconGray, size: 20),
+              hintText: hint,
+              hintStyle: const TextStyle(color: AppColors.placeholder, fontSize: 14),
+              border: InputBorder.none,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+            ),
+          ),
+        ),
+        if (errorText != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 4, left: 4),
+            child: Text(errorText, style: const TextStyle(fontSize: 12, color: Colors.redAccent)),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildPasswordField({
+    required TextEditingController controller,
+    required String hint,
+    required bool obscure,
+    required VoidCallback onToggle,
+    ValueChanged<String>? onChanged,
+    String? errorText,
+    VoidCallback? onClearError,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          decoration: BoxDecoration(
+            color: AppColors.white,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: errorText != null ? Colors.redAccent : AppColors.inputBorder,
+              width: 1.5,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.04),
+                blurRadius: 6,
+                offset: const Offset(0, 2),
+              ),
+            ],
+          ),
+          child: TextField(
+            controller: controller,
+            obscureText: obscure,
+            onChanged: (v) {
+              if (onClearError != null) onClearError();
+              if (onChanged != null) onChanged(v);
+            },
+            style: const TextStyle(fontSize: 14, color: AppColors.titleDark),
+            decoration: InputDecoration(
+              prefixIcon: const Icon(Icons.lock_outline, color: AppColors.iconGray, size: 20),
+              suffixIcon: GestureDetector(
+                onTap: onToggle,
+                child: Icon(
+                  obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                  color: AppColors.iconGray,
+                  size: 20,
+                ),
+              ),
+              hintText: hint,
+              hintStyle: const TextStyle(color: AppColors.placeholder, fontSize: 14),
+              border: InputBorder.none,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+            ),
+          ),
+        ),
+        if (errorText != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 4, left: 4),
+            child: Text(errorText, style: const TextStyle(fontSize: 12, color: Colors.redAccent)),
+          ),
+      ],
     );
   }
 }

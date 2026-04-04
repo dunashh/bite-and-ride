@@ -15,12 +15,23 @@ class OwnerMainScreen extends StatefulWidget {
 
 class _OwnerMainScreenState extends State<OwnerMainScreen> {
   int _currentIndex = 0;
+  int _homeReloadKey = 0;
+
+  void _goHome() {
+    setState(() {
+      _homeReloadKey++;
+      _currentIndex = 0;
+    });
+  }
 
   List<Widget> get _tabs => [
-    OwnerDashboardScreen(onTabSwitch: (i) => setState(() => _currentIndex = i)),
+    OwnerDashboardScreen(
+      onTabSwitch: (i) => setState(() => _currentIndex = i),
+      reloadKey: _homeReloadKey,
+    ),
     const OwnerManageMenuScreen(),
     const OwnerBookingsScreen(),
-    const OwnerAccountScreen(),
+    OwnerAccountScreen(onGoHome: _goHome),
     const OwnerReviewsScreen(),
   ];
 
@@ -44,7 +55,10 @@ class _OwnerMainScreenState extends State<OwnerMainScreen> {
         ),
         child: BottomNavigationBar(
           currentIndex: _currentIndex,
-          onTap: (i) => setState(() => _currentIndex = i),
+          onTap: (i) => setState(() {
+            if (i == 0 && _currentIndex != 0) _homeReloadKey++;
+            _currentIndex = i;
+          }),
           backgroundColor: AppColors.cardBackground,
           selectedItemColor: AppColors.sageDark,
           unselectedItemColor: AppColors.iconGray,

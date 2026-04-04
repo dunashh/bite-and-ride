@@ -19,6 +19,13 @@ class _CustomerSignupScreenState extends State<CustomerSignupScreen> {
   String? _selectedGender;
   bool _isLoading = false;
 
+  String? _nameError;
+  String? _emailError;
+  String? _phoneError;
+  String? _passwordError;
+  String? _confirmError;
+  String? _genderError;
+
   final _nameController = TextEditingController();
   final _emailController = TextEditingController();
   final _phoneController = TextEditingController();
@@ -35,21 +42,40 @@ class _CustomerSignupScreenState extends State<CustomerSignupScreen> {
     super.dispose();
   }
 
+  bool _validate() {
+    final email = _emailController.text.trim();
+    final password = _passwordController.text;
+    setState(() {
+      _nameError = _nameController.text.trim().isEmpty ? 'Please enter your full name.' : null;
+      _emailError = email.isEmpty
+          ? 'Please enter your email.'
+          : !RegExp(r'^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$').hasMatch(email)
+              ? 'Please enter a valid email address.'
+              : null;
+      _phoneError = _phoneController.text.trim().isEmpty ? 'Please enter your phone number.' : null;
+      _passwordError = password.isEmpty
+          ? 'Please enter a password.'
+          : password.length < 6
+              ? 'Password must be at least 6 characters.'
+              : null;
+      _confirmError = _confirmPasswordController.text.isEmpty
+          ? 'Please confirm your password.'
+          : _confirmPasswordController.text != password
+              ? 'Passwords do not match.'
+              : null;
+      _genderError = _selectedGender == null ? 'Please select your gender.' : null;
+    });
+    return _nameError == null && _emailError == null && _phoneError == null &&
+        _passwordError == null && _confirmError == null && _genderError == null;
+  }
+
   Future<void> _signUp() async {
+    if (!_validate()) return;
+
     final name = _nameController.text.trim();
     final email = _emailController.text.trim();
     final phone = _phoneController.text.trim();
     final password = _passwordController.text;
-    final confirmPassword = _confirmPasswordController.text;
-
-    if (name.isEmpty || email.isEmpty || phone.isEmpty || password.isEmpty || confirmPassword.isEmpty || _selectedGender == null) {
-      _showError('Please fill in all fields.');
-      return;
-    }
-    if (password != confirmPassword) {
-      _showError('Passwords do not match.');
-      return;
-    }
 
     setState(() => _isLoading = true);
     try {
@@ -99,6 +125,27 @@ class _CustomerSignupScreenState extends State<CustomerSignupScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.background,
+      appBar: AppBar(
+        backgroundColor: AppColors.background,
+        elevation: 0,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back_ios_new_rounded,
+              color: AppColors.titleDark, size: 20),
+          onPressed: () => Navigator.pushAndRemoveUntil(
+            context,
+            MaterialPageRoute(builder: (_) => const CustomerLoginScreen()),
+            (_) => false,
+          ),
+        ),
+        title: const Text(
+          'Customer Sign Up',
+          style: TextStyle(
+            fontWeight: FontWeight.bold,
+            fontSize: 18,
+            color: AppColors.titleDark,
+          ),
+        ),
+      ),
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.symmetric(horizontal: 24),
@@ -106,15 +153,6 @@ class _CustomerSignupScreenState extends State<CustomerSignupScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const SizedBox(height: 16),
-              // Title
-              Text(
-                'Sign Up',
-                style: TextStyle(
-                  fontSize: 22,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.titleDark,
-                ),
-              ),
               const SizedBox(height: 20),
 
               // Full Name
@@ -123,6 +161,8 @@ class _CustomerSignupScreenState extends State<CustomerSignupScreen> {
                 controller: _nameController,
                 icon: Icons.person_outline,
                 hint: 'Enter your full name',
+                errorText: _nameError,
+                onChanged: () => setState(() => _nameError = null),
               ),
               const SizedBox(height: 14),
 
@@ -133,6 +173,8 @@ class _CustomerSignupScreenState extends State<CustomerSignupScreen> {
                 icon: Icons.email_outlined,
                 hint: 'Enter your email address',
                 keyboardType: TextInputType.emailAddress,
+                errorText: _emailError,
+                onChanged: () => setState(() => _emailError = null),
               ),
               const SizedBox(height: 14),
 
@@ -144,6 +186,8 @@ class _CustomerSignupScreenState extends State<CustomerSignupScreen> {
                 hint: 'Enter your phone number',
                 keyboardType: TextInputType.phone,
                 inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                errorText: _phoneError,
+                onChanged: () => setState(() => _phoneError = null),
               ),
               const SizedBox(height: 14),
 
@@ -153,8 +197,9 @@ class _CustomerSignupScreenState extends State<CustomerSignupScreen> {
                 controller: _passwordController,
                 hint: 'Create a strong password',
                 obscure: _obscurePassword,
-                onToggle: () =>
-                    setState(() => _obscurePassword = !_obscurePassword),
+                onToggle: () => setState(() => _obscurePassword = !_obscurePassword),
+                errorText: _passwordError,
+                onChanged: () => setState(() => _passwordError = null),
               ),
               const SizedBox(height: 14),
 
@@ -164,8 +209,9 @@ class _CustomerSignupScreenState extends State<CustomerSignupScreen> {
                 controller: _confirmPasswordController,
                 hint: 'Re-enter your password',
                 obscure: _obscureConfirm,
-                onToggle: () =>
-                    setState(() => _obscureConfirm = !_obscureConfirm),
+                onToggle: () => setState(() => _obscureConfirm = !_obscureConfirm),
+                errorText: _confirmError,
+                onChanged: () => setState(() => _confirmError = null),
               ),
               const SizedBox(height: 14),
 
@@ -283,34 +329,50 @@ class _CustomerSignupScreenState extends State<CustomerSignupScreen> {
     required String hint,
     TextInputType keyboardType = TextInputType.text,
     List<TextInputFormatter>? inputFormatters,
+    String? errorText,
+    VoidCallback? onChanged,
   }) {
-    return Container(
-      decoration: BoxDecoration(
-        color: AppColors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.inputBorder, width: 1.5),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.04),
-            blurRadius: 6,
-            offset: const Offset(0, 2),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          decoration: BoxDecoration(
+            color: AppColors.white,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: errorText != null ? Colors.redAccent : AppColors.inputBorder,
+              width: 1.5,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.04),
+                blurRadius: 6,
+                offset: const Offset(0, 2),
+              ),
+            ],
           ),
-        ],
-      ),
-      child: TextField(
-        controller: controller,
-        keyboardType: keyboardType,
-        inputFormatters: inputFormatters,
-        style: TextStyle(fontSize: 14, color: AppColors.titleDark),
-        decoration: InputDecoration(
-          prefixIcon: Icon(icon, color: AppColors.iconGray, size: 20),
-          hintText: hint,
-          hintStyle: TextStyle(color: AppColors.placeholder, fontSize: 14),
-          border: InputBorder.none,
-          contentPadding:
-              const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+          child: TextField(
+            controller: controller,
+            keyboardType: keyboardType,
+            inputFormatters: inputFormatters,
+            onChanged: (_) { if (onChanged != null) onChanged(); },
+            style: const TextStyle(fontSize: 14, color: AppColors.titleDark),
+            decoration: InputDecoration(
+              prefixIcon: Icon(icon, color: AppColors.iconGray, size: 20),
+              hintText: hint,
+              hintStyle: const TextStyle(color: AppColors.placeholder, fontSize: 14),
+              border: InputBorder.none,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+            ),
+          ),
         ),
-      ),
+        if (errorText != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 4, left: 4),
+            child: Text(errorText, style: const TextStyle(fontSize: 12, color: Colors.redAccent)),
+          ),
+      ],
     );
   }
 
@@ -319,79 +381,107 @@ class _CustomerSignupScreenState extends State<CustomerSignupScreen> {
     required String hint,
     required bool obscure,
     required VoidCallback onToggle,
+    String? errorText,
+    VoidCallback? onChanged,
   }) {
-    return Container(
-      decoration: BoxDecoration(
-        color: AppColors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.inputBorder, width: 1.5),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.04),
-            blurRadius: 6,
-            offset: const Offset(0, 2),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          decoration: BoxDecoration(
+            color: AppColors.white,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: errorText != null ? Colors.redAccent : AppColors.inputBorder,
+              width: 1.5,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.04),
+                blurRadius: 6,
+                offset: const Offset(0, 2),
+              ),
+            ],
           ),
-        ],
-      ),
-      child: TextField(
-        controller: controller,
-        obscureText: obscure,
-        style: TextStyle(fontSize: 14, color: AppColors.titleDark),
-        decoration: InputDecoration(
-          prefixIcon:
-              Icon(Icons.lock_outline, color: AppColors.iconGray, size: 20),
-          suffixIcon: GestureDetector(
-            onTap: onToggle,
-            child: Icon(
-              obscure
-                  ? Icons.visibility_outlined
-                  : Icons.visibility_off_outlined,
-              color: AppColors.iconGray,
-              size: 20,
+          child: TextField(
+            controller: controller,
+            obscureText: obscure,
+            onChanged: (_) { if (onChanged != null) onChanged(); },
+            style: const TextStyle(fontSize: 14, color: AppColors.titleDark),
+            decoration: InputDecoration(
+              prefixIcon: const Icon(Icons.lock_outline, color: AppColors.iconGray, size: 20),
+              suffixIcon: GestureDetector(
+                onTap: onToggle,
+                child: Icon(
+                  obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                  color: AppColors.iconGray,
+                  size: 20,
+                ),
+              ),
+              hintText: hint,
+              hintStyle: const TextStyle(color: AppColors.placeholder, fontSize: 14),
+              border: InputBorder.none,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
             ),
           ),
-          hintText: hint,
-          hintStyle: TextStyle(color: AppColors.placeholder, fontSize: 14),
-          border: InputBorder.none,
-          contentPadding:
-              const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
         ),
-      ),
+        if (errorText != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 4, left: 4),
+            child: Text(errorText, style: const TextStyle(fontSize: 12, color: Colors.redAccent)),
+          ),
+      ],
     );
   }
 
   Widget _buildGenderDropdown() {
-    return Container(
-      decoration: BoxDecoration(
-        color: AppColors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.inputBorder, width: 1.5),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.04),
-            blurRadius: 6,
-            offset: const Offset(0, 2),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          decoration: BoxDecoration(
+            color: AppColors.white,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: _genderError != null ? Colors.redAccent : AppColors.inputBorder,
+              width: 1.5,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.04),
+                blurRadius: 6,
+                offset: const Offset(0, 2),
+              ),
+            ],
           ),
-        ],
-      ),
-      padding: const EdgeInsets.symmetric(horizontal: 14),
-      child: DropdownButtonHideUnderline(
-        child: DropdownButton<String>(
-          value: _selectedGender,
-          hint: Text(
-            'Select Option',
-            style: TextStyle(color: AppColors.placeholder, fontSize: 14),
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          child: DropdownButtonHideUnderline(
+            child: DropdownButton<String>(
+              value: _selectedGender,
+              hint: const Text('Select Option',
+                  style: TextStyle(color: AppColors.placeholder, fontSize: 14)),
+              isExpanded: true,
+              icon: const Icon(Icons.arrow_drop_down, color: AppColors.iconGray),
+              style: const TextStyle(fontSize: 14, color: AppColors.titleDark),
+              items: const [
+                DropdownMenuItem(value: 'male', child: Text('Male')),
+                DropdownMenuItem(value: 'female', child: Text('Female')),
+              ],
+              onChanged: (value) => setState(() {
+                _selectedGender = value;
+                _genderError = null;
+              }),
+            ),
           ),
-          isExpanded: true,
-          icon: Icon(Icons.arrow_drop_down, color: AppColors.iconGray),
-          style: TextStyle(fontSize: 14, color: AppColors.titleDark),
-          items: const [
-            DropdownMenuItem(value: 'male', child: Text('Male')),
-            DropdownMenuItem(value: 'female', child: Text('Female')),
-          ],
-          onChanged: (value) => setState(() => _selectedGender = value),
         ),
-      ),
+        if (_genderError != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 4, left: 4),
+            child: Text(_genderError!, style: const TextStyle(fontSize: 12, color: Colors.redAccent)),
+          ),
+      ],
     );
   }
 }

@@ -7,8 +7,9 @@ import 'owner_subscription_screen.dart';
 
 class OwnerDashboardScreen extends StatefulWidget {
   final void Function(int)? onTabSwitch;
+  final int reloadKey;
 
-  const OwnerDashboardScreen({super.key, this.onTabSwitch});
+  const OwnerDashboardScreen({super.key, this.onTabSwitch, this.reloadKey = 0});
 
   @override
   State<OwnerDashboardScreen> createState() => _OwnerDashboardScreenState();
@@ -23,6 +24,14 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
   void initState() {
     super.initState();
     _loadData();
+  }
+
+  @override
+  void didUpdateWidget(OwnerDashboardScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.reloadKey != oldWidget.reloadKey) {
+      _loadData();
+    }
   }
 
   Future<void> _loadData() async {
@@ -368,13 +377,17 @@ class _QuickActionTile extends StatelessWidget {
                 child: Icon(icon, color: AppColors.sageDark, size: 24),
               ),
               const SizedBox(height: 8),
-              Text(
-                label,
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.titleDark,
+              SizedBox(
+                height: 32,
+                child: Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  maxLines: 2,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.titleDark,
+                  ),
                 ),
               ),
             ],
