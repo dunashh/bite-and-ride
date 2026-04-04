@@ -76,9 +76,7 @@ class _AdminAdsTabState extends State<AdminAdsTab> {
 
   void _send() {
     if (_titleCtrl.text.trim().isEmpty ||
-        _descCtrl.text.trim().isEmpty) {
-      return;
-    }
+        _descCtrl.text.trim().isEmpty) return;
     setState(() {
       _ads.insert(
         0,
@@ -263,7 +261,7 @@ class _AdminAdsTabState extends State<AdminAdsTab> {
                   color: AppColors.titleDark)),
           const SizedBox(height: 8),
           DropdownButtonFormField<String>(
-            initialValue: _fType,
+            value: _fType,
             decoration: _fieldDeco('Select type'),
             items: _typeOptions
                 .map((t) =>
@@ -327,7 +325,7 @@ class _AdminAdsTabState extends State<AdminAdsTab> {
                   color: AppColors.titleDark)),
           const SizedBox(height: 8),
           DropdownButtonFormField<String>(
-            initialValue: _fAud,
+            value: _fAud,
             decoration: _fieldDeco('Select audience'),
             items: _audOptions
                 .map((a) =>

@@ -1,46 +1,219 @@
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import '../theme/app_colors.dart';
 
-class OwnerReviewsScreen extends StatefulWidget {
+class OwnerReviewsScreen extends StatelessWidget {
   const OwnerReviewsScreen({super.key});
 
-  @override
-  State<OwnerReviewsScreen> createState() => _OwnerReviewsScreenState();
-}
+  String get _uid => FirebaseAuth.instance.currentUser!.uid;
 
-class _OwnerReviewsScreenState extends State<OwnerReviewsScreen> {
-  final List<_Review> _reviews = [
-    _Review(
-      name: 'Sara M.',
-      rating: 5,
-      comment: 'Amazing tacos! The food was fresh and the service was fast. Will definitely book again.',
-      date: 'Dec 5, 2025',
-      reply: null,
-    ),
-    _Review(
-      name: 'Khalid A.',
-      rating: 4,
-      comment: 'Great experience overall. The BBQ was delicious, though the wait was a bit long.',
-      date: 'Nov 28, 2025',
-      reply: 'Thank you Khalid! We are working on improving our speed.',
-    ),
-    _Review(
-      name: 'Lina Y.',
-      rating: 3,
-      comment: 'Food was good but the location was hard to find. Better signage would help.',
-      date: 'Nov 20, 2025',
-      reply: null,
-    ),
-  ];
+  Stream<QuerySnapshot> get _reviewsStream => FirebaseFirestore.instance
+      .collection('reviews')
+      .where('ownerId', isEqualTo: _uid)
+      .orderBy('createdAt', descending: true)
+      .snapshots();
 
-  double get _averageRating {
-    if (_reviews.isEmpty) return 0;
-    return _reviews.map((r) => r.rating).reduce((a, b) => a + b) /
-        _reviews.length;
+  Future<void> _saveReply(String docId, String reply) async {
+    await FirebaseFirestore.instance
+        .collection('reviews')
+        .doc(docId)
+        .update({'ownerReply': reply});
   }
 
-  void _showReplyDialog(_Review review, int index) {
-    final ctrl = TextEditingController(text: review.reply ?? '');
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      appBar: AppBar(
+        backgroundColor: AppColors.background,
+        elevation: 0,
+        automaticallyImplyLeading: false,
+        title: const Text(
+          'Reviews',
+          style: TextStyle(
+            fontSize: 18,
+            fontWeight: FontWeight.w700,
+            color: AppColors.titleDark,
+          ),
+        ),
+      ),
+      body: StreamBuilder<QuerySnapshot>(
+        stream: _reviewsStream,
+        builder: (context, snap) {
+          if (snap.connectionState == ConnectionState.waiting) {
+            return const Center(
+                child: CircularProgressIndicator(color: AppColors.sageDark));
+          }
+
+          final docs = snap.data?.docs ?? [];
+
+          if (docs.isEmpty) {
+            return Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.star_outline,
+                      size: 64, color: AppColors.inputBorder),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'No reviews yet.\nCustomers who book your truck\nwill leave reviews here.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                        fontSize: 15,
+                        color: AppColors.textGray,
+                        height: 1.5),
+                  ),
+                ],
+              ),
+            );
+          }
+
+          final ratings = docs
+              .map((d) =>
+                  ((d.data() as Map<String, dynamic>)['rating'] as num?)
+                      ?.toDouble() ??
+                  0.0)
+              .toList();
+          final avg =
+              ratings.reduce((a, b) => a + b) / ratings.length;
+
+          return Column(
+            children: [
+              // ── Rating Summary ───────────────────────────────────
+              Container(
+                margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                padding: const EdgeInsets.all(20),
+                decoration: BoxDecoration(
+                  color: AppColors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.06),
+                      blurRadius: 8,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
+                ),
+                child: Row(
+                  children: [
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          avg.toStringAsFixed(1),
+                          style: const TextStyle(
+                            fontSize: 48,
+                            fontWeight: FontWeight.w900,
+                            color: AppColors.titleDark,
+                          ),
+                        ),
+                        Row(
+                          children: List.generate(5, (i) {
+                            return Icon(
+                              i < avg.round()
+                                  ? Icons.star
+                                  : Icons.star_border,
+                              color: const Color(0xFFFFC107),
+                              size: 20,
+                            );
+                          }),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          '${docs.length} ${docs.length == 1 ? 'review' : 'reviews'}',
+                          style: const TextStyle(
+                              fontSize: 13, color: AppColors.textGray),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(width: 24),
+                    Expanded(
+                      child: Column(
+                        children: [5, 4, 3, 2, 1].map((star) {
+                          final count = ratings
+                              .where((r) => r.round() == star)
+                              .length;
+                          final pct = count / docs.length;
+                          return Padding(
+                            padding:
+                                const EdgeInsets.symmetric(vertical: 2),
+                            child: Row(
+                              children: [
+                                Text('$star',
+                                    style: const TextStyle(
+                                        fontSize: 12,
+                                        color: AppColors.textGray)),
+                                const SizedBox(width: 4),
+                                const Icon(Icons.star,
+                                    color: Color(0xFFFFC107), size: 12),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: ClipRRect(
+                                    borderRadius:
+                                        BorderRadius.circular(4),
+                                    child: LinearProgressIndicator(
+                                      value: pct,
+                                      backgroundColor:
+                                          AppColors.background,
+                                      valueColor:
+                                          const AlwaysStoppedAnimation<
+                                                  Color>(
+                                              Color(0xFFFFC107)),
+                                      minHeight: 6,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                SizedBox(
+                                  width: 18,
+                                  child: Text(
+                                    '$count',
+                                    style: const TextStyle(
+                                        fontSize: 12,
+                                        color: AppColors.textGray),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+
+              // ── Review List ───────────────────────────────────────
+              Expanded(
+                child: ListView.separated(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                  itemCount: docs.length,
+                  separatorBuilder: (context, index) =>
+                      const SizedBox(height: 10),
+                  itemBuilder: (_, i) {
+                    final doc = docs[i];
+                    final data = doc.data() as Map<String, dynamic>;
+                    return _ReviewCard(
+                      data: data,
+                      onReply: () => _showReplyDialog(
+                          context, doc.id, data),
+                    );
+                  },
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  void _showReplyDialog(
+      BuildContext context, String docId, Map<String, dynamic> data) {
+    final ctrl =
+        TextEditingController(text: data['ownerReply'] as String? ?? '');
     showDialog(
       context: context,
       builder: (ctx) => Dialog(
@@ -62,7 +235,7 @@ class _OwnerReviewsScreenState extends State<OwnerReviewsScreen> {
               ),
               const SizedBox(height: 6),
               Text(
-                '"${review.comment}"',
+                '"${data['comment'] ?? ''}"',
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
@@ -107,23 +280,16 @@ class _OwnerReviewsScreenState extends State<OwnerReviewsScreen> {
                   TextButton(
                     onPressed: () => Navigator.pop(ctx),
                     child: const Text('Cancel',
-                        style: TextStyle(color: AppColors.textGray)),
+                        style:
+                            TextStyle(color: AppColors.textGray)),
                   ),
                   const SizedBox(width: 8),
                   ElevatedButton(
-                    onPressed: () {
+                    onPressed: () async {
                       final text = ctrl.text.trim();
                       if (text.isEmpty) return;
-                      setState(() {
-                        _reviews[index] = _Review(
-                          name: review.name,
-                          rating: review.rating,
-                          comment: review.comment,
-                          date: review.date,
-                          reply: text,
-                        );
-                      });
-                      Navigator.pop(ctx);
+                      await _saveReply(docId, text);
+                      if (ctx.mounted) Navigator.pop(ctx);
                     },
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppColors.sageDark,
@@ -141,158 +307,27 @@ class _OwnerReviewsScreenState extends State<OwnerReviewsScreen> {
       ),
     );
   }
-
-  @override
-  Widget build(BuildContext context) {
-    final avg = _averageRating;
-
-    return Scaffold(
-      backgroundColor: AppColors.background,
-      appBar: AppBar(
-        backgroundColor: AppColors.background,
-        elevation: 0,
-        automaticallyImplyLeading: false,
-        title: const Text(
-          'Reviews',
-          style: TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.w700,
-            color: AppColors.titleDark,
-          ),
-        ),
-      ),
-      body: Column(
-        children: [
-          // ── Rating Summary ─────────────────────────────────────────
-          Container(
-            margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: AppColors.white,
-              borderRadius: BorderRadius.circular(16),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.06),
-                  blurRadius: 8,
-                  offset: const Offset(0, 2),
-                ),
-              ],
-            ),
-            child: Row(
-              children: [
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      avg.toStringAsFixed(1),
-                      style: const TextStyle(
-                        fontSize: 48,
-                        fontWeight: FontWeight.w900,
-                        color: AppColors.titleDark,
-                      ),
-                    ),
-                    Row(
-                      children: List.generate(5, (i) {
-                        return Icon(
-                          i < avg.round()
-                              ? Icons.star
-                              : Icons.star_border,
-                          color: const Color(0xFFFFC107),
-                          size: 20,
-                        );
-                      }),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      '${_reviews.length} reviews',
-                      style: const TextStyle(
-                          fontSize: 13, color: AppColors.textGray),
-                    ),
-                  ],
-                ),
-                const SizedBox(width: 24),
-                Expanded(
-                  child: Column(
-                    children: [5, 4, 3, 2, 1].map((star) {
-                      final count =
-                          _reviews.where((r) => r.rating == star).length;
-                      final pct = _reviews.isEmpty
-                          ? 0.0
-                          : count / _reviews.length;
-                      return Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 2),
-                        child: Row(
-                          children: [
-                            Text('$star',
-                                style: const TextStyle(
-                                    fontSize: 12,
-                                    color: AppColors.textGray)),
-                            const SizedBox(width: 4),
-                            const Icon(Icons.star,
-                                color: Color(0xFFFFC107), size: 12),
-                            const SizedBox(width: 6),
-                            Expanded(
-                              child: ClipRRect(
-                                borderRadius: BorderRadius.circular(4),
-                                child: LinearProgressIndicator(
-                                  value: pct,
-                                  backgroundColor: AppColors.background,
-                                  valueColor:
-                                      const AlwaysStoppedAnimation<Color>(
-                                          Color(0xFFFFC107)),
-                                  minHeight: 6,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                            SizedBox(
-                              width: 18,
-                              child: Text(
-                                '$count',
-                                style: const TextStyle(
-                                    fontSize: 12,
-                                    color: AppColors.textGray),
-                              ),
-                            ),
-                          ],
-                        ),
-                      );
-                    }).toList(),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 12),
-
-          // ── Review List ────────────────────────────────────────────
-          Expanded(
-            child: ListView.separated(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-              itemCount: _reviews.length,
-              separatorBuilder: (_, _) => const SizedBox(height: 10),
-              itemBuilder: (_, i) => _ReviewCard(
-                review: _reviews[i],
-                onReply: () => _showReplyDialog(_reviews[i], i),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 }
 
 // ── Review card ───────────────────────────────────────────────────────────────
 
 class _ReviewCard extends StatelessWidget {
-  final _Review review;
+  final Map<String, dynamic> data;
   final VoidCallback onReply;
 
-  const _ReviewCard({required this.review, required this.onReply});
+  const _ReviewCard({required this.data, required this.onReply});
 
   @override
   Widget build(BuildContext context) {
+    final rating = (data['rating'] as num?)?.toInt() ?? 0;
+    final reply = data['ownerReply'] as String?;
+    final ts = data['createdAt'];
+    String dateStr = '';
+    if (ts is Timestamp) {
+      final d = ts.toDate();
+      dateStr = '${d.day}/${d.month}/${d.year}';
+    }
+
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -313,7 +348,7 @@ class _ReviewCard extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
-                review.name,
+                data['customerName'] ?? 'Customer',
                 style: const TextStyle(
                   fontSize: 15,
                   fontWeight: FontWeight.w700,
@@ -321,7 +356,7 @@ class _ReviewCard extends StatelessWidget {
                 ),
               ),
               Text(
-                review.date,
+                dateStr,
                 style: const TextStyle(
                     fontSize: 12, color: AppColors.textGray),
               ),
@@ -331,7 +366,7 @@ class _ReviewCard extends StatelessWidget {
           Row(
             children: List.generate(5, (i) {
               return Icon(
-                i < review.rating ? Icons.star : Icons.star_border,
+                i < rating ? Icons.star : Icons.star_border,
                 color: const Color(0xFFFFC107),
                 size: 16,
               );
@@ -339,7 +374,7 @@ class _ReviewCard extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           Text(
-            review.comment,
+            data['comment'] ?? '',
             style: const TextStyle(
               fontSize: 13,
               color: AppColors.titleDark,
@@ -347,8 +382,7 @@ class _ReviewCard extends StatelessWidget {
             ),
           ),
 
-          // Owner reply
-          if (review.reply != null) ...[
+          if (reply != null && reply.isNotEmpty) ...[
             const SizedBox(height: 10),
             Container(
               padding: const EdgeInsets.all(12),
@@ -371,7 +405,7 @@ class _ReviewCard extends StatelessWidget {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    review.reply!,
+                    reply,
                     style: const TextStyle(
                         fontSize: 13, color: AppColors.titleDark),
                   ),
@@ -384,7 +418,7 @@ class _ReviewCard extends StatelessWidget {
           GestureDetector(
             onTap: onReply,
             child: Text(
-              review.reply == null ? 'Reply' : 'Edit Reply',
+              (reply == null || reply.isEmpty) ? 'Reply' : 'Edit Reply',
               style: const TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w600,
@@ -396,22 +430,4 @@ class _ReviewCard extends StatelessWidget {
       ),
     );
   }
-}
-
-// ── Data model ────────────────────────────────────────────────────────────────
-
-class _Review {
-  final String name;
-  final int rating;
-  final String comment;
-  final String date;
-  final String? reply;
-
-  const _Review({
-    required this.name,
-    required this.rating,
-    required this.comment,
-    required this.date,
-    required this.reply,
-  });
 }

@@ -1,8 +1,10 @@
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import '../theme/app_colors.dart';
 import '../widgets/error_text.dart';
 import 'owner_signup_screen.dart';
 import 'owner_main_screen.dart';
+import 'owner_forgot_password_screen.dart';
 
 class OwnerLoginPage extends StatefulWidget {
   const OwnerLoginPage({super.key});
@@ -18,6 +20,7 @@ class _OwnerLoginPageState extends State<OwnerLoginPage>
 
   bool _obscurePassword = true;
   bool _emailInvalid    = false;
+  bool _isLoading       = false;
 
   late AnimationController _animController;
   late Animation<double>   _fadeAnim;
@@ -51,21 +54,43 @@ class _OwnerLoginPageState extends State<OwnerLoginPage>
     });
   }
 
-  void _login() {
-    if (_emailInvalid || _emailController.text.isEmpty) return;
-    Navigator.pushAndRemoveUntil(
-      context,
-      MaterialPageRoute(builder: (_) => const OwnerMainScreen()),
-      (_) => false,
-    );
+  Future<void> _login() async {
+    if (_emailInvalid || _emailController.text.isEmpty || _passwordController.text.isEmpty) return;
+
+    setState(() => _isLoading = true);
+
+    try {
+      await FirebaseAuth.instance.signInWithEmailAndPassword(
+        email: _emailController.text.trim(),
+        password: _passwordController.text.trim(),
+      );
+
+      if (!mounted) return;
+      Navigator.pushAndRemoveUntil(
+        context,
+        MaterialPageRoute(builder: (_) => const OwnerMainScreen()),
+        (_) => false,
+      );
+    } on FirebaseAuthException catch (e) {
+      String message = 'Login failed. Please try again.';
+      if (e.code == 'user-not-found') message = 'No account found with this email.';
+      if (e.code == 'wrong-password') message = 'Incorrect password.';
+
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(message)),
+      );
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
   }
 
   void _goToSignUp() {
     Navigator.push(
       context,
       PageRouteBuilder(
-        pageBuilder: (_, animation, _) => const OwnerSignupScreen(),
-        transitionsBuilder: (_, animation, _, child) => SlideTransition(
+        pageBuilder: (_, animation, __) => const OwnerSignupScreen(),
+        transitionsBuilder: (_, animation, __, child) => SlideTransition(
           position: Tween<Offset>(
             begin: const Offset(1.0, 0),
             end: Offset.zero,
@@ -121,7 +146,6 @@ class _OwnerLoginPageState extends State<OwnerLoginPage>
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    // ── Welcome Header ──────────────────────────
                     const Text(
                       'Welcome Back!',
                       style: TextStyle(
@@ -136,8 +160,6 @@ class _OwnerLoginPageState extends State<OwnerLoginPage>
                       style: TextStyle(fontSize: 13, color: AppColors.textGray),
                     ),
                     const SizedBox(height: 24),
-
-                    // ── Food Truck Logo ─────────────────────────
                     ClipRRect(
                       borderRadius: BorderRadius.circular(16),
                       child: Image.asset(
@@ -148,8 +170,6 @@ class _OwnerLoginPageState extends State<OwnerLoginPage>
                       ),
                     ),
                     const SizedBox(height: 28),
-
-                    // ── Email ───────────────────────────────────
                     TextField(
                       controller: _emailController,
                       keyboardType: TextInputType.emailAddress,
@@ -165,8 +185,6 @@ class _OwnerLoginPageState extends State<OwnerLoginPage>
                         child: ErrorText('Please enter a valid email address.'),
                       ),
                     const SizedBox(height: 12),
-
-                    // ── Password ────────────────────────────────
                     TextField(
                       controller: _passwordController,
                       obscureText: _obscurePassword,
@@ -187,8 +205,6 @@ class _OwnerLoginPageState extends State<OwnerLoginPage>
                       ),
                     ),
                     const SizedBox(height: 20),
-
-                    // ── Log In Button ───────────────────────────
                     SizedBox(
                       width: double.infinity,
                       height: 50,
@@ -202,7 +218,7 @@ class _OwnerLoginPageState extends State<OwnerLoginPage>
                           borderRadius: BorderRadius.circular(12),
                         ),
                         child: ElevatedButton(
-                          onPressed: _login,
+                          onPressed: _isLoading ? null : _login,
                           style: ElevatedButton.styleFrom(
                             backgroundColor: Colors.transparent,
                             shadowColor: Colors.transparent,
@@ -211,26 +227,27 @@ class _OwnerLoginPageState extends State<OwnerLoginPage>
                                 borderRadius: BorderRadius.circular(12)),
                             elevation: 0,
                           ),
-                          child: const Text(
-                            'Log In',
-                            style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 15,
-                              color: AppColors.titleDark,
-                            ),
-                          ),
+                          child: _isLoading
+                              ? const CircularProgressIndicator(color: AppColors.titleDark)
+                              : const Text(
+                                  'Log In',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 15,
+                                    color: AppColors.titleDark,
+                                  ),
+                                ),
                         ),
                       ),
                     ),
                     const SizedBox(height: 14),
-
-                    // ── Forgot Password ─────────────────────────
                     GestureDetector(
-                      onTap: () {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('Password reset link sent!')),
-                        );
-                      },
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const OwnerForgotPasswordScreen(),
+                        ),
+                      ),
                       child: const Text(
                         'Forgot Password?',
                         style: TextStyle(
@@ -241,12 +258,8 @@ class _OwnerLoginPageState extends State<OwnerLoginPage>
                       ),
                     ),
                     const SizedBox(height: 16),
-
-                    // ── Divider ─────────────────────────────────
                     const Divider(color: AppColors.divider, thickness: 1),
                     const SizedBox(height: 12),
-
-                    // ── Sign Up Link ────────────────────────────
                     Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [

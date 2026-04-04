@@ -1,8 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:firebase_auth/firebase_auth.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
 import '../theme/app_colors.dart';
 import 'contact_us_screen.dart';
+import 'customer_login_screen.dart';
 import 'welcome_screen.dart';
 
 class AccountScreen extends StatefulWidget {
@@ -14,31 +13,19 @@ class AccountScreen extends StatefulWidget {
 
 class _AccountScreenState extends State<AccountScreen> {
   bool _showSignOutDialog = false;
-  bool _isLoading = true;
-  bool _isSaving  = false;
 
-  final _nameController    = TextEditingController();
-  final _emailController   = TextEditingController();
-  final _phoneController   = TextEditingController();
-  final _addressController = TextEditingController();
-
-  // Original values to detect unsaved changes
-  String _origName    = '';
-  String _origPhone   = '';
-  String _origAddress = '';
-
-  bool get _hasUnsavedChanges =>
-      _nameController.text.trim()    != _origName    ||
-      _phoneController.text.trim()   != _origPhone   ||
-      _addressController.text.trim() != _origAddress;
+  final _nameController =
+      TextEditingController(text: 'Noor Alotaibi');
+  final _emailController =
+      TextEditingController(text: 'Noor.A@gmail.com');
+  final _phoneController =
+      TextEditingController(text: '+966 55 123 4567');
+  final _addressController =
+      TextEditingController(text: '15 King Fahd Rd, Riyadh');
+  final _passwordController =
+      TextEditingController(text: '*******');
 
   static const Color _orange = Color(0xFFE87B3A);
-
-  @override
-  void initState() {
-    super.initState();
-    _loadCustomerData();
-  }
 
   @override
   void dispose() {
@@ -46,348 +33,13 @@ class _AccountScreenState extends State<AccountScreen> {
     _emailController.dispose();
     _phoneController.dispose();
     _addressController.dispose();
+    _passwordController.dispose();
     super.dispose();
-  }
-
-  Future<void> _loadCustomerData() async {
-    final user = FirebaseAuth.instance.currentUser;
-    if (user == null) return;
-
-    try {
-      final doc = await FirebaseFirestore.instance
-          .collection('customers')
-          .doc(user.uid)
-          .get();
-
-      if (!mounted) return;
-
-      final data = doc.data() ?? {};
-      _nameController.text    = data['name']    ?? '';
-      _emailController.text   = data['email']   ?? user.email ?? '';
-      _phoneController.text   = data['phone']   ?? '';
-      _addressController.text = data['address'] ?? '';
-
-      // Store originals for change detection
-      _origName    = _nameController.text.trim();
-      _origPhone   = _phoneController.text.trim();
-      _origAddress = _addressController.text.trim();
-    } finally {
-      if (mounted) setState(() => _isLoading = false);
-    }
-  }
-
-  Future<void> _saveChanges() async {
-    if (!_hasUnsavedChanges) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: const Text('No changes to save.'),
-          backgroundColor: AppColors.textGray,
-          behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(10)),
-        ),
-      );
-      return;
-    }
-
-    final user = FirebaseAuth.instance.currentUser;
-    if (user == null) return;
-
-    setState(() => _isSaving = true);
-
-    try {
-      await FirebaseFirestore.instance
-          .collection('customers')
-          .doc(user.uid)
-          .update({
-        'name':    _nameController.text.trim(),
-        'phone':   _phoneController.text.trim(),
-        'address': _addressController.text.trim(),
-      });
-
-      if (!mounted) return;
-      // Update originals so back button no longer warns
-      _origName    = _nameController.text.trim();
-      _origPhone   = _phoneController.text.trim();
-      _origAddress = _addressController.text.trim();
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: const Text('Changes saved!'),
-          backgroundColor: AppColors.sageDark,
-          behavior: SnackBarBehavior.floating,
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-        ),
-      );
-    } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Failed to save. Please try again.'),
-          backgroundColor: Colors.redAccent,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-    } finally {
-      if (mounted) setState(() => _isSaving = false);
-    }
-  }
-
-  void _showChangePasswordDialog() {
-    final currentPassCtrl = TextEditingController();
-    final newPassCtrl     = TextEditingController();
-    final confirmPassCtrl = TextEditingController();
-    bool obscureCurrent = true;
-    bool obscureNew     = true;
-    bool obscureConfirm = true;
-    String? errorText;
-    bool isSaving = false;
-
-    showDialog(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          title: Text(
-            'Change Password',
-            style: TextStyle(
-                fontWeight: FontWeight.w700, color: AppColors.titleDark),
-          ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _dialogField(
-                controller: currentPassCtrl,
-                hint: 'Current password',
-                obscure: obscureCurrent,
-                onToggle: () =>
-                    setDialogState(() => obscureCurrent = !obscureCurrent),
-              ),
-              const SizedBox(height: 12),
-              _dialogField(
-                controller: newPassCtrl,
-                hint: 'New password',
-                obscure: obscureNew,
-                onToggle: () =>
-                    setDialogState(() => obscureNew = !obscureNew),
-              ),
-              const SizedBox(height: 12),
-              _dialogField(
-                controller: confirmPassCtrl,
-                hint: 'Confirm new password',
-                obscure: obscureConfirm,
-                onToggle: () =>
-                    setDialogState(() => obscureConfirm = !obscureConfirm),
-              ),
-              if (errorText != null) ...[
-                const SizedBox(height: 8),
-                Text(errorText!,
-                    style: const TextStyle(
-                        color: Colors.redAccent, fontSize: 12)),
-              ],
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: Text('Cancel',
-                  style: TextStyle(color: AppColors.placeholder)),
-            ),
-            TextButton(
-              onPressed: isSaving
-                  ? null
-                  : () async {
-                      final current = currentPassCtrl.text;
-                      final newPass = newPassCtrl.text;
-                      final confirm = confirmPassCtrl.text;
-
-                      if (current.isEmpty ||
-                          newPass.isEmpty ||
-                          confirm.isEmpty) {
-                        setDialogState(
-                            () => errorText = 'Please fill all fields.');
-                        return;
-                      }
-                      if (newPass.length < 6) {
-                        setDialogState(() => errorText =
-                            'New password must be at least 6 characters.');
-                        return;
-                      }
-                      if (newPass != confirm) {
-                        setDialogState(
-                            () => errorText = 'Passwords do not match.');
-                        return;
-                      }
-
-                      setDialogState(() {
-                        errorText = null;
-                        isSaving  = true;
-                      });
-
-                      try {
-                        final user = FirebaseAuth.instance.currentUser!;
-                        final cred = EmailAuthProvider.credential(
-                          email: user.email!,
-                          password: current,
-                        );
-                        await user.reauthenticateWithCredential(cred);
-                        await user.updatePassword(newPass);
-
-                        if (!ctx.mounted) return;
-                        Navigator.pop(ctx);
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: const Text('Password updated successfully!'),
-                            backgroundColor: AppColors.sageDark,
-                            behavior: SnackBarBehavior.floating,
-                          ),
-                        );
-                      } on FirebaseAuthException catch (e) {
-                        final msg = e.code == 'wrong-password' ||
-                                e.code == 'invalid-credential'
-                            ? 'Current password is incorrect.'
-                            : 'Failed to update password. Try again.';
-                        setDialogState(() {
-                          errorText = msg;
-                          isSaving  = false;
-                        });
-                      }
-                    },
-              child: Text(
-                'Update',
-                style: TextStyle(
-                    color: _orange, fontWeight: FontWeight.w700),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _dialogField({
-    required TextEditingController controller,
-    required String hint,
-    required bool obscure,
-    required VoidCallback onToggle,
-  }) {
-    return Container(
-      decoration: BoxDecoration(
-        color: const Color(0xFFF5F5F5),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: AppColors.inputBorder, width: 1.2),
-      ),
-      child: TextField(
-        controller: controller,
-        obscureText: obscure,
-        style: TextStyle(fontSize: 14, color: AppColors.titleDark),
-        decoration: InputDecoration(
-          hintText: hint,
-          hintStyle:
-              TextStyle(color: AppColors.placeholder, fontSize: 14),
-          border: InputBorder.none,
-          contentPadding:
-              const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-          suffixIcon: GestureDetector(
-            onTap: onToggle,
-            child: Icon(
-              obscure
-                  ? Icons.visibility_off_outlined
-                  : Icons.visibility_outlined,
-              color: AppColors.iconGray,
-              size: 20,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Future<void> _handleBack() async {
-    if (!_hasUnsavedChanges) {
-      Navigator.pop(context);
-      return;
-    }
-    final discard = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape:
-            RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Text('Unsaved Changes',
-            style: TextStyle(
-                fontWeight: FontWeight.w700, color: AppColors.titleDark)),
-        content: const Text(
-            'You have unsaved changes. Are you sure you want to discard them?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text('Cancel',
-                style: TextStyle(color: AppColors.sageDark)),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Discard',
-                style: TextStyle(color: Colors.redAccent)),
-          ),
-        ],
-      ),
-    );
-    if ((discard ?? false) && context.mounted) {
-      Navigator.pop(context);
-    }
-  }
-
-  Future<void> _logOut() async {
-    await FirebaseAuth.instance.signOut();
-    if (!mounted) return;
-    Navigator.pushAndRemoveUntil(
-      context,
-      MaterialPageRoute(builder: (_) => const WelcomeScreen()),
-      (_) => false,
-    );
-  }
-
-  Future<void> _deleteAccount() async {
-    try {
-      final user = FirebaseAuth.instance.currentUser!;
-      // Delete Firestore document first
-      await FirebaseFirestore.instance
-          .collection('customers')
-          .doc(user.uid)
-          .delete();
-      // Delete Firebase Auth account
-      await user.delete();
-
-      if (!mounted) return;
-      Navigator.pushAndRemoveUntil(
-        context,
-        MaterialPageRoute(builder: (_) => const WelcomeScreen()),
-        (_) => false,
-      );
-    } on FirebaseAuthException {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-              'Please log out and log back in before deleting your account.'),
-          backgroundColor: Colors.redAccent,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-    }
   }
 
   @override
   Widget build(BuildContext context) {
-    return PopScope(
-      canPop: false,
-      onPopInvokedWithResult: (didPop, _) async {
-        if (didPop) return;
-        _handleBack();
-      },
-      child: Stack(
+    return Stack(
       children: [
         Scaffold(
           backgroundColor: AppColors.background,
@@ -396,7 +48,7 @@ class _AccountScreenState extends State<AccountScreen> {
             elevation: 0,
             leading: IconButton(
               icon: Icon(Icons.arrow_back, color: AppColors.titleDark),
-              onPressed: _handleBack,
+              onPressed: () => Navigator.pop(context),
             ),
             title: Text(
               'My Account',
@@ -421,74 +73,84 @@ class _AccountScreenState extends State<AccountScreen> {
               ),
             ],
           ),
-          body: _isLoading
-              ? const Center(child: CircularProgressIndicator())
-              : SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
-                  child: Column(
-                    children: [
-                      // ── Personal Information ──────────────────────
-                      _buildCard(
-                        title: 'Personal Information',
-                        children: [
-                          _buildField(
-                              label: 'Name',
-                              controller: _nameController),
-                          const SizedBox(height: 14),
-                          _buildField(
-                            label: 'Email',
-                            controller: _emailController,
-                            readOnly: true,
-                          ),
-                          const SizedBox(height: 14),
-                          _buildField(
-                              label: 'Phone Number',
-                              controller: _phoneController,
-                              keyboardType: TextInputType.phone),
-                          const SizedBox(height: 14),
-                          _buildField(
-                              label: 'Address',
-                              controller: _addressController,
-                              hint: 'Add your address'),
-                        ],
-                      ),
-                      const SizedBox(height: 14),
+          body: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+            child: Column(
+              children: [
+                // ── Personal Information ──────────────────────────────
+                _buildCard(
+                  title: 'Personal Information',
+                  children: [
+                    _buildField(
+                        label: 'Name', controller: _nameController),
+                    const SizedBox(height: 14),
+                    _buildField(
+                        label: 'Email', controller: _emailController),
+                    const SizedBox(height: 14),
+                    _buildField(
+                        label: 'Phone Number',
+                        controller: _phoneController),
+                    const SizedBox(height: 14),
+                    _buildField(
+                        label: 'Address',
+                        controller: _addressController),
+                  ],
+                ),
+                const SizedBox(height: 14),
 
-                      // ── Login & Security ──────────────────────────
-                      _buildCard(
-                        title: 'Login & Security',
-                        children: [
-                          _buildPasswordField(),
-                        ],
-                      ),
-                      const SizedBox(height: 28),
+                // ── Login & Security ──────────────────────────────────
+                _buildCard(
+                  title: 'Login & Security',
+                  children: [
+                    _buildField(
+                      label: 'Password',
+                      controller: _passwordController,
+                      obscure: true,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 28),
 
-                      // ── Save Changes ──────────────────────────────
-                      _ActionButton(
-                        label: _isSaving ? 'Saving...' : 'Save Changes',
-                        color: _orange,
-                        onTap: _isSaving ? null : _saveChanges,
+                // ── Save Changes ──────────────────────────────────────
+                _ActionButton(
+                  label: 'Save Changes',
+                  color: _orange,
+                  onTap: () => ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: const Text('Changes saved!'),
+                      backgroundColor: AppColors.sageDark,
+                      behavior: SnackBarBehavior.floating,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
                       ),
-                      const SizedBox(height: 10),
-
-                      // ── Log Out ───────────────────────────────────
-                      _ActionButton(
-                        label: 'Log Out',
-                        color: const Color(0xFF7B3B3B),
-                        onTap: _logOut,
-                      ),
-                      const SizedBox(height: 10),
-
-                      // ── Sign Out (delete account) ─────────────────
-                      _ActionButton(
-                        label: 'Sign Out',
-                        color: const Color(0xFFD93B3B),
-                        onTap: () =>
-                            setState(() => _showSignOutDialog = true),
-                      ),
-                    ],
+                    ),
                   ),
                 ),
+                const SizedBox(height: 10),
+
+                // ── Log Out ───────────────────────────────────────────
+                _ActionButton(
+                  label: 'Log Out',
+                  color: const Color(0xFF7B3B3B),
+                  onTap: () => Navigator.pushAndRemoveUntil(
+                    context,
+                    MaterialPageRoute(
+                        builder: (_) => const CustomerLoginScreen()),
+                    (_) => false,
+                  ),
+                ),
+                const SizedBox(height: 10),
+
+                // ── Sign Out ──────────────────────────────────────────
+                _ActionButton(
+                  label: 'Sign Out',
+                  color: const Color(0xFFD93B3B),
+                  onTap: () =>
+                      setState(() => _showSignOutDialog = true),
+                ),
+              ],
+            ),
+          ),
         ),
 
         // ── Sign Out confirmation overlay ─────────────────────────────
@@ -510,13 +172,18 @@ class _AccountScreenState extends State<AccountScreen> {
             child: _SignOutCard(
               onCancel: () =>
                   setState(() => _showSignOutDialog = false),
-              onConfirm: _deleteAccount,
+              onConfirm: () => Navigator.pushAndRemoveUntil(
+              context,
+              MaterialPageRoute(builder: (_) => const WelcomeScreen()),
+              (_) => false,
+            ),
             ),
           ),
       ],
-      ),
     );
   }
+
+  // ── Helpers ───────────────────────────────────────────────────────────
 
   Widget _buildCard(
       {required String title, required List<Widget> children}) {
@@ -555,64 +222,15 @@ class _AccountScreenState extends State<AccountScreen> {
   Widget _buildField({
     required String label,
     required TextEditingController controller,
-    bool readOnly = false,
-    String? hint,
-    TextInputType keyboardType = TextInputType.text,
+    bool obscure = false,
   }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label,
-            style:
-                TextStyle(fontSize: 13, color: AppColors.textGray)),
-        const SizedBox(height: 6),
-        Row(
-          children: [
-            Expanded(
-              child: Container(
-                decoration: BoxDecoration(
-                  color: readOnly
-                      ? const Color(0xFFF5F5F5)
-                      : AppColors.white,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(
-                      color: AppColors.inputBorder, width: 1.2),
-                ),
-                child: TextField(
-                  controller: controller,
-                  readOnly: readOnly,
-                  keyboardType: keyboardType,
-                  style: TextStyle(
-                      fontSize: 14, color: AppColors.titleDark),
-                  decoration: InputDecoration(
-                    hintText: hint,
-                    hintStyle: TextStyle(
-                        color: AppColors.placeholder, fontSize: 14),
-                    border: InputBorder.none,
-                    contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 14, vertical: 13),
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(width: 10),
-            readOnly
-                ? const SizedBox(width: 20)
-                : const Icon(Icons.edit_outlined,
-                    color: Color(0xFFE87B3A), size: 20),
-          ],
+        Text(
+          label,
+          style: TextStyle(fontSize: 13, color: AppColors.textGray),
         ),
-      ],
-    );
-  }
-
-  Widget _buildPasswordField() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text('Password',
-            style:
-                TextStyle(fontSize: 13, color: AppColors.textGray)),
         const SizedBox(height: 6),
         Row(
           children: [
@@ -625,10 +243,8 @@ class _AccountScreenState extends State<AccountScreen> {
                       color: AppColors.inputBorder, width: 1.2),
                 ),
                 child: TextField(
-                  readOnly: true,
-                  obscureText: true,
-                  controller:
-                      TextEditingController(text: '••••••••'),
+                  controller: controller,
+                  obscureText: obscure,
                   style: TextStyle(
                       fontSize: 14, color: AppColors.titleDark),
                   decoration: const InputDecoration(
@@ -640,11 +256,8 @@ class _AccountScreenState extends State<AccountScreen> {
               ),
             ),
             const SizedBox(width: 10),
-            GestureDetector(
-              onTap: _showChangePasswordDialog,
-              child: const Icon(Icons.edit_outlined,
-                  color: Color(0xFFE87B3A), size: 20),
-            ),
+            const Icon(Icons.edit_outlined,
+                color: Color(0xFFE87B3A), size: 20),
           ],
         ),
       ],
@@ -657,7 +270,7 @@ class _AccountScreenState extends State<AccountScreen> {
 class _ActionButton extends StatelessWidget {
   final String label;
   final Color color;
-  final VoidCallback? onTap;
+  final VoidCallback onTap;
 
   const _ActionButton({
     required this.label,
@@ -673,7 +286,7 @@ class _ActionButton extends StatelessWidget {
         width: double.infinity,
         height: 52,
         decoration: BoxDecoration(
-          color: onTap == null ? color.withValues(alpha: 0.5) : color,
+          color: color,
           borderRadius: BorderRadius.circular(28),
         ),
         child: Center(
@@ -734,8 +347,7 @@ class _SignOutCard extends StatelessWidget {
             const SizedBox(height: 8),
             Text(
               'This process can not be undone after clicking "Sign Out"',
-              style:
-                  TextStyle(fontSize: 13, color: AppColors.textGray),
+              style: TextStyle(fontSize: 13, color: AppColors.textGray),
             ),
             const SizedBox(height: 16),
             Align(

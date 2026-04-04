@@ -1,3 +1,5 @@
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import '../theme/app_colors.dart';
 import '../widgets/error_text.dart';
@@ -23,12 +25,13 @@ class _OwnerSignupScreenState extends State<OwnerSignupScreen> {
   final _foodTruckNameController    = TextEditingController();
   final _foodTruckNumberController  = TextEditingController();
   final _operatingAddressController = TextEditingController();
+  final _photoUrlController         = TextEditingController();
 
   bool _obscurePassword        = true;
   bool _obscureConfirmPassword = true;
   bool _passwordMismatch       = false;
   bool _emailInvalid           = false;
-  bool _showTruckNameDropdown  = false;
+  bool _isLoading              = false;
 
   final Set<String> _selectedTruckTypes = {};
 
@@ -47,17 +50,6 @@ class _OwnerSignupScreenState extends State<OwnerSignupScreen> {
     {'label': 'Grills',     'icon': Icons.outdoor_grill},
   ];
 
-  final List<String> _truckNameSuggestions = [
-    'Street Bites Co.',
-    'Urban Grill House',
-    'Rolling Feast',
-    'The Spice Route',
-    'Flame & Fork',
-    'Nomad Kitchen',
-    'Golden Ladle',
-    'Crunch & Co.',
-  ];
-
   @override
   void dispose() {
     _fullNameController.dispose();
@@ -68,6 +60,7 @@ class _OwnerSignupScreenState extends State<OwnerSignupScreen> {
     _foodTruckNameController.dispose();
     _foodTruckNumberController.dispose();
     _operatingAddressController.dispose();
+    _photoUrlController.dispose();
     super.dispose();
   }
 
@@ -85,14 +78,53 @@ class _OwnerSignupScreenState extends State<OwnerSignupScreen> {
     });
   }
 
-  void _submit() {
+  Future<void> _submit() async {
     _validatePasswords();
     if (_passwordMismatch || _emailInvalid) return;
-    Navigator.pushAndRemoveUntil(
-      context,
-      MaterialPageRoute(builder: (_) => const OwnerMainScreen()),
-      (_) => false,
-    );
+    if (_emailController.text.isEmpty || _passwordController.text.isEmpty) return;
+
+    setState(() => _isLoading = true);
+
+    try {
+      final credential = await FirebaseAuth.instance.createUserWithEmailAndPassword(
+        email: _emailController.text.trim(),
+        password: _passwordController.text.trim(),
+      );
+
+      await FirebaseFirestore.instance
+          .collection('owners')
+          .doc(credential.user!.uid)
+          .set({
+        'fullName':        _fullNameController.text.trim(),
+        'email':           _emailController.text.trim(),
+        'phone':           _phoneController.text.trim(),
+        'foodTruckName':   _foodTruckNameController.text.trim(),
+        'foodTruckNumber': _foodTruckNumberController.text.trim(),
+        'truckTypes':      _selectedTruckTypes.toList(),
+        'operatingAddress':_operatingAddressController.text.trim(),
+        'photoUrl':        _photoUrlController.text.trim(),
+        'role':            'owner',
+        'createdAt':       FieldValue.serverTimestamp(),
+      });
+
+      if (!mounted) return;
+      Navigator.pushAndRemoveUntil(
+        context,
+        MaterialPageRoute(builder: (_) => const OwnerMainScreen()),
+        (_) => false,
+      );
+    } on FirebaseAuthException catch (e) {
+      String message = 'Sign up failed. Please try again.';
+      if (e.code == 'email-already-in-use') message = 'This email is already registered.';
+      if (e.code == 'weak-password') message = 'Password must be at least 6 characters.';
+
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(message)),
+      );
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
   }
 
   @override
@@ -123,7 +155,8 @@ class _OwnerSignupScreenState extends State<OwnerSignupScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // ── Personal Information ────────────────────────
+
+              // ── Personal Information ───────────────────────────
               const SectionHeader('Personal Information'),
               const SizedBox(height: 12),
 
@@ -158,6 +191,22 @@ class _OwnerSignupScreenState extends State<OwnerSignupScreen> {
                   hint: 'e.g. +966 50 000 0000',
                   prefixIcon: Icons.phone_outlined,
                 ),
+              ),
+              const SizedBox(height: 12),
+
+              FieldLabel('Profile Photo URL'),
+              TextField(
+                controller: _photoUrlController,
+                keyboardType: TextInputType.url,
+                decoration: appInputDecoration(
+                  hint: 'https://example.com/photo.jpg',
+                  prefixIcon: Icons.link_outlined,
+                ),
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                'Paste a link to your profile photo (optional)',
+                style: TextStyle(fontSize: 11, color: AppColors.placeholder),
               ),
               const SizedBox(height: 12),
 
@@ -209,76 +258,17 @@ class _OwnerSignupScreenState extends State<OwnerSignupScreen> {
 
               const SizedBox(height: 24),
 
-              // ── Business Information ────────────────────────
+              // ── Business Information ───────────────────────────
               const SectionHeader('Business Information', showAccent: true),
               const SizedBox(height: 12),
 
-              // Food Truck Name — clickable dropdown
               FieldLabel('Food Truck Name'),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  GestureDetector(
-                    onTap: () => setState(
-                        () => _showTruckNameDropdown = !_showTruckNameDropdown),
-                    child: AbsorbPointer(
-                      child: TextField(
-                        controller: _foodTruckNameController,
-                        decoration: appInputDecoration(
-                          hint: 'Select or type your truck name',
-                          prefixIcon: Icons.storefront_outlined,
-                          suffixIcon: AnimatedRotation(
-                            turns: _showTruckNameDropdown ? 0.5 : 0,
-                            duration: const Duration(milliseconds: 200),
-                            child: const Icon(Icons.keyboard_arrow_down,
-                                color: AppColors.iconGray),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  if (_showTruckNameDropdown)
-                    Container(
-                      margin: const EdgeInsets.only(top: 4),
-                      decoration: BoxDecoration(
-                        color: AppColors.cardBackground,
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: AppColors.inputBorder),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withOpacity(0.06),
-                            blurRadius: 8,
-                            offset: const Offset(0, 4),
-                          ),
-                        ],
-                      ),
-                      child: Column(
-                        children: _truckNameSuggestions.map((name) {
-                          return InkWell(
-                            onTap: () {
-                              _foodTruckNameController.text = name;
-                              setState(() => _showTruckNameDropdown = false);
-                            },
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 16, vertical: 12),
-                              child: Row(
-                                children: [
-                                  const Icon(Icons.storefront_outlined,
-                                      size: 18, color: AppColors.iconGray),
-                                  const SizedBox(width: 12),
-                                  Text(name,
-                                      style: const TextStyle(
-                                          fontSize: 14,
-                                          color: AppColors.labelDark)),
-                                ],
-                              ),
-                            ),
-                          );
-                        }).toList(),
-                      ),
-                    ),
-                ],
+              TextField(
+                controller: _foodTruckNameController,
+                decoration: appInputDecoration(
+                  hint: 'Enter your food truck name',
+                  prefixIcon: Icons.storefront_outlined,
+                ),
               ),
               const SizedBox(height: 12),
 
@@ -321,18 +311,14 @@ class _OwnerSignupScreenState extends State<OwnerSignupScreen> {
                         color: selected ? AppColors.sageDark : AppColors.cardBackground,
                         borderRadius: BorderRadius.circular(20),
                         border: Border.all(
-                          color: selected
-                              ? AppColors.sageDark
-                              : AppColors.inputBorder,
+                          color: selected ? AppColors.sageDark : AppColors.inputBorder,
                         ),
                         boxShadow: selected
-                            ? [
-                                BoxShadow(
-                                  color: AppColors.sageDark.withOpacity(0.3),
-                                  blurRadius: 6,
-                                  offset: const Offset(0, 2),
-                                ),
-                              ]
+                            ? [BoxShadow(
+                                color: AppColors.sageDark.withValues(alpha: 0.3),
+                                blurRadius: 6,
+                                offset: const Offset(0, 2),
+                              )]
                             : [],
                       ),
                       child: Row(
@@ -340,19 +326,13 @@ class _OwnerSignupScreenState extends State<OwnerSignupScreen> {
                         children: [
                           Icon(icon,
                               size: 15,
-                              color: selected
-                                  ? AppColors.white
-                                  : AppColors.iconGray),
+                              color: selected ? AppColors.white : AppColors.iconGray),
                           const SizedBox(width: 6),
                           Text(
                             type,
                             style: TextStyle(
-                              color: selected
-                                  ? AppColors.white
-                                  : AppColors.textGray,
-                              fontWeight: selected
-                                  ? FontWeight.w600
-                                  : FontWeight.normal,
+                              color: selected ? AppColors.white : AppColors.textGray,
+                              fontWeight: selected ? FontWeight.w600 : FontWeight.normal,
                               fontSize: 13,
                             ),
                           ),
@@ -374,7 +354,7 @@ class _OwnerSignupScreenState extends State<OwnerSignupScreen> {
               ),
               const SizedBox(height: 28),
 
-              // ── Create Account Button ───────────────────────
+              // ── Submit ─────────────────────────────────────────
               SizedBox(
                 width: double.infinity,
                 height: 52,
@@ -388,7 +368,7 @@ class _OwnerSignupScreenState extends State<OwnerSignupScreen> {
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: ElevatedButton(
-                    onPressed: _submit,
+                    onPressed: _isLoading ? null : _submit,
                     style: ElevatedButton.styleFrom(
                       backgroundColor: Colors.transparent,
                       shadowColor: Colors.transparent,
@@ -397,20 +377,21 @@ class _OwnerSignupScreenState extends State<OwnerSignupScreen> {
                           borderRadius: BorderRadius.circular(12)),
                       elevation: 0,
                     ),
-                    child: const Text(
-                      'Create Owner Account',
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 15,
-                        color: AppColors.titleDark,
-                      ),
-                    ),
+                    child: _isLoading
+                        ? const CircularProgressIndicator(color: AppColors.titleDark)
+                        : const Text(
+                            'Create Owner Account',
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 15,
+                              color: AppColors.titleDark,
+                            ),
+                          ),
                   ),
                 ),
               ),
               const SizedBox(height: 16),
 
-              // ── Already have an account? ────────────────────
               Center(
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.center,

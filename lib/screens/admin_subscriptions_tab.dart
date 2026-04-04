@@ -160,7 +160,7 @@ class _AdminSubscriptionsTabState extends State<AdminSubscriptionsTab> {
               child: ListView.separated(
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
                 itemCount: _plans.length,
-                separatorBuilder: (_, _) =>
+                separatorBuilder: (_, __) =>
                     const SizedBox(height: 14),
                 itemBuilder: (_, i) => _PlanCard(
                   plan: _plans[i],
@@ -248,7 +248,7 @@ class _AdminSubscriptionsTabState extends State<AdminSubscriptionsTab> {
                           color: AppColors.titleDark)),
                   const SizedBox(height: 8),
                   DropdownButtonFormField<String>(
-                    initialValue: _period,
+                    value: _period,
                     decoration: _fieldDeco('Billing Period'),
                     items: _periods
                         .map((p) => DropdownMenuItem(

@@ -1,3 +1,5 @@
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import '../theme/app_colors.dart';
 
@@ -9,45 +11,41 @@ class OwnerManageMenuScreen extends StatefulWidget {
 }
 
 class _OwnerManageMenuScreenState extends State<OwnerManageMenuScreen> {
-  final List<_MenuItem> _items = [
-    _MenuItem(name: 'Taco Bowl', price: 35.00, category: 'Main', available: true),
-    _MenuItem(name: 'Grilled Fish', price: 45.00, category: 'Main', available: true),
-    _MenuItem(name: 'Brisket Fries', price: 30.00, category: 'Sides', available: false),
-    _MenuItem(name: 'Cola', price: 10.00, category: 'Drinks', available: true),
-    _MenuItem(name: 'Coconut Red Bull', price: 20.00, category: 'Drinks', available: true),
-  ];
+  String get _uid => FirebaseAuth.instance.currentUser!.uid;
 
-  void _showAddDialog() {
-    _showItemDialog(null);
-  }
+  CollectionReference get _menuRef => FirebaseFirestore.instance
+      .collection('owners')
+      .doc(_uid)
+      .collection('menu');
 
-  void _showEditDialog(_MenuItem item) {
-    _showItemDialog(item);
-  }
+  void _showAddDialog() => _showItemDialog(null, null);
 
-  void _showItemDialog(_MenuItem? existing) {
-    final nameCtrl =
-        TextEditingController(text: existing?.name ?? '');
-    final priceCtrl = TextEditingController(
-        text: existing != null ? existing.price.toStringAsFixed(2) : '');
-    final categoryCtrl =
-        TextEditingController(text: existing?.category ?? '');
-    bool available = existing?.available ?? true;
+  void _showEditDialog(String docId, Map<String, dynamic> data) =>
+      _showItemDialog(docId, data);
+
+  void _showItemDialog(String? docId, Map<String, dynamic>? existing) {
+    final nameCtrl     = TextEditingController(text: existing?['name'] ?? '');
+    final priceCtrl    = TextEditingController(
+        text: existing != null
+            ? (existing['price'] as num).toStringAsFixed(2)
+            : '');
+    final categoryCtrl = TextEditingController(text: existing?['category'] ?? '');
+    final imageCtrl    = TextEditingController(text: existing?['imageUrl'] ?? '');
+    bool available     = existing?['available'] ?? true;
 
     showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => Dialog(
-          shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(18)),
-          child: Padding(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+          child: SingleChildScrollView(
             padding: const EdgeInsets.all(20),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  existing == null ? 'Add Item' : 'Edit Item',
+                  docId == null ? 'Add Item' : 'Edit Item',
                   style: const TextStyle(
                     fontSize: 20,
                     fontWeight: FontWeight.w800,
@@ -55,6 +53,17 @@ class _OwnerManageMenuScreenState extends State<OwnerManageMenuScreen> {
                   ),
                 ),
                 const SizedBox(height: 16),
+
+                // ── Image preview ──────────────────────────────────
+                _ImagePreview(controller: imageCtrl),
+                const SizedBox(height: 4),
+                _dialogField(
+                  'Image URL (https://...)',
+                  imageCtrl,
+                  onChanged: () => setDialogState(() {}),
+                ),
+                const SizedBox(height: 12),
+
                 _dialogField('Item Name', nameCtrl),
                 const SizedBox(height: 12),
                 _dialogField('Price (SAR)', priceCtrl,
@@ -70,8 +79,7 @@ class _OwnerManageMenuScreenState extends State<OwnerManageMenuScreen> {
                             fontSize: 14, color: AppColors.titleDark)),
                     Switch(
                       value: available,
-                      onChanged: (v) =>
-                          setDialogState(() => available = v),
+                      onChanged: (v) => setDialogState(() => available = v),
                       activeThumbColor: AppColors.sageDark,
                     ),
                   ],
@@ -87,31 +95,30 @@ class _OwnerManageMenuScreenState extends State<OwnerManageMenuScreen> {
                     ),
                     const SizedBox(width: 8),
                     ElevatedButton(
-                      onPressed: () {
-                        final name = nameCtrl.text.trim();
-                        final price =
-                            double.tryParse(priceCtrl.text) ?? 0;
+                      onPressed: () async {
+                        final name     = nameCtrl.text.trim();
+                        final price    = double.tryParse(priceCtrl.text) ?? 0.0;
                         final category = categoryCtrl.text.trim();
+                        final imageUrl = imageCtrl.text.trim();
                         if (name.isEmpty) return;
-                        setState(() {
-                          if (existing == null) {
-                            _items.add(_MenuItem(
-                              name: name,
-                              price: price,
-                              category: category,
-                              available: available,
-                            ));
-                          } else {
-                            final idx = _items.indexOf(existing);
-                            _items[idx] = _MenuItem(
-                              name: name,
-                              price: price,
-                              category: category,
-                              available: available,
-                            );
-                          }
-                        });
-                        Navigator.pop(ctx);
+
+                        final data = {
+                          'name':      name,
+                          'price':     price,
+                          'category':  category,
+                          'available': available,
+                          'imageUrl':  imageUrl,
+                        };
+
+                        if (docId == null) {
+                          data['createdAt'] =
+                              FieldValue.serverTimestamp() as Object;
+                          await _menuRef.add(data);
+                        } else {
+                          await _menuRef.doc(docId).update(data);
+                        }
+
+                        if (ctx.mounted) Navigator.pop(ctx);
                       },
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppColors.sageDark,
@@ -119,7 +126,7 @@ class _OwnerManageMenuScreenState extends State<OwnerManageMenuScreen> {
                         shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(10)),
                       ),
-                      child: Text(existing == null ? 'Add' : 'Save'),
+                      child: Text(docId == null ? 'Add' : 'Save'),
                     ),
                   ],
                 ),
@@ -131,11 +138,16 @@ class _OwnerManageMenuScreenState extends State<OwnerManageMenuScreen> {
     );
   }
 
-  Widget _dialogField(String hint, TextEditingController ctrl,
-      {TextInputType inputType = TextInputType.text}) {
+  Widget _dialogField(
+    String hint,
+    TextEditingController ctrl, {
+    TextInputType inputType = TextInputType.text,
+    VoidCallback? onChanged,
+  }) {
     return TextField(
       controller: ctrl,
       keyboardType: inputType,
+      onChanged: onChanged != null ? (_) => onChanged() : null,
       style: const TextStyle(fontSize: 14, color: AppColors.titleDark),
       decoration: InputDecoration(
         hintText: hint,
@@ -155,21 +167,23 @@ class _OwnerManageMenuScreenState extends State<OwnerManageMenuScreen> {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: AppColors.sageDark, width: 1.5),
+          borderSide:
+              const BorderSide(color: AppColors.sageDark, width: 1.5),
         ),
       ),
     );
   }
 
-  void _deleteItem(_MenuItem item) {
+  void _deleteItem(String docId, String name) {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        shape:
+            RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: const Text('Delete Item',
             style: TextStyle(
                 fontWeight: FontWeight.w700, color: AppColors.titleDark)),
-        content: Text('Remove "${item.name}" from the menu?',
+        content: Text('Remove "$name" from the menu?',
             style: const TextStyle(color: AppColors.textGray)),
         actions: [
           TextButton(
@@ -178,12 +192,12 @@ class _OwnerManageMenuScreenState extends State<OwnerManageMenuScreen> {
                 style: TextStyle(color: AppColors.textGray)),
           ),
           TextButton(
-            onPressed: () {
-              setState(() => _items.remove(item));
-              Navigator.pop(ctx);
+            onPressed: () async {
+              await _menuRef.doc(docId).delete();
+              if (ctx.mounted) Navigator.pop(ctx);
             },
-            child: const Text('Delete',
-                style: TextStyle(color: Colors.red)),
+            child:
+                const Text('Delete', style: TextStyle(color: Colors.red)),
           ),
         ],
       ),
@@ -212,8 +226,8 @@ class _OwnerManageMenuScreenState extends State<OwnerManageMenuScreen> {
             child: GestureDetector(
               onTap: _showAddDialog,
               child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                padding: const EdgeInsets.symmetric(
+                    horizontal: 14, vertical: 7),
                 decoration: BoxDecoration(
                   color: AppColors.sageDark,
                   borderRadius: BorderRadius.circular(20),
@@ -238,48 +252,186 @@ class _OwnerManageMenuScreenState extends State<OwnerManageMenuScreen> {
           ),
         ],
       ),
-      body: _items.isEmpty
-          ? const Center(
+      body: StreamBuilder<QuerySnapshot>(
+        stream: _menuRef.orderBy('createdAt', descending: false).snapshots(),
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Center(
+                child: CircularProgressIndicator(color: AppColors.sageDark));
+          }
+
+          final docs = snapshot.data?.docs ?? [];
+
+          if (docs.isEmpty) {
+            return const Center(
               child: Text(
                 'No menu items yet.\nTap "Add Item" to get started.',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: AppColors.textGray, fontSize: 15),
               ),
-            )
-          : ListView.separated(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-              itemCount: _items.length,
-              separatorBuilder: (_, _) => const SizedBox(height: 10),
-              itemBuilder: (_, i) => _MenuItemCard(
-                item: _items[i],
-                onEdit: () => _showEditDialog(_items[i]),
-                onDelete: () => _deleteItem(_items[i]),
-                onToggle: (v) => setState(() => _items[i].available = v),
-              ),
-            ),
+            );
+          }
+
+          return ListView.separated(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+            itemCount: docs.length,
+            separatorBuilder: (context, index) => const SizedBox(height: 10),
+            itemBuilder: (_, i) {
+              final doc  = docs[i];
+              final data = doc.data() as Map<String, dynamic>;
+              return _MenuItemCard(
+                name:      data['name'] ?? '',
+                price:     (data['price'] as num?)?.toDouble() ?? 0,
+                category:  data['category'] ?? '',
+                available: data['available'] ?? true,
+                imageUrl:  data['imageUrl'] ?? '',
+                onEdit:    () => _showEditDialog(doc.id, data),
+                onDelete:  () => _deleteItem(doc.id, data['name'] ?? ''),
+                onToggle:  (v) => _menuRef.doc(doc.id).update({'available': v}),
+              );
+            },
+          );
+        },
+      ),
     );
   }
 }
 
-// ── Menu item card ─────────────────────────────────────────────────────────────
+// ── Image preview widget inside dialog ───────────────────────────────────────
+
+class _ImagePreview extends StatefulWidget {
+  final TextEditingController controller;
+  const _ImagePreview({required this.controller});
+
+  @override
+  State<_ImagePreview> createState() => _ImagePreviewState();
+}
+
+class _ImagePreviewState extends State<_ImagePreview> {
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.addListener(_rebuild);
+  }
+
+  void _rebuild() => setState(() {});
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_rebuild);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final url = widget.controller.text.trim();
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(12),
+      child: url.isNotEmpty
+          ? Image.network(
+              url,
+              width: double.infinity,
+              height: 160,
+              fit: BoxFit.cover,
+              errorBuilder: (context, error, stack) => _placeholder(),
+            )
+          : _placeholder(),
+    );
+  }
+
+  Widget _placeholder() {
+    return Container(
+      width: double.infinity,
+      height: 160,
+      decoration: BoxDecoration(
+        color: AppColors.background,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.inputBorder),
+      ),
+      child: const Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(Icons.image_outlined, size: 40, color: AppColors.iconGray),
+          SizedBox(height: 8),
+          Text('Paste an image URL below to preview',
+              style: TextStyle(fontSize: 12, color: AppColors.placeholder)),
+        ],
+      ),
+    );
+  }
+}
+
+// ── Menu item card ────────────────────────────────────────────────────────────
 
 class _MenuItemCard extends StatelessWidget {
-  final _MenuItem item;
+  final String name;
+  final double price;
+  final String category;
+  final bool available;
+  final String imageUrl;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
   final ValueChanged<bool> onToggle;
 
   const _MenuItemCard({
-    required this.item,
+    required this.name,
+    required this.price,
+    required this.category,
+    required this.available,
+    required this.imageUrl,
     required this.onEdit,
     required this.onDelete,
     required this.onToggle,
   });
 
+  void _viewImage(BuildContext context) {
+    showDialog(
+      context: context,
+      builder: (ctx) => Dialog(
+        backgroundColor: Colors.transparent,
+        insetPadding: const EdgeInsets.all(16),
+        child: Stack(
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(16),
+              child: Image.network(
+                imageUrl,
+                fit: BoxFit.contain,
+                errorBuilder: (context, error, stack) => Container(
+                  height: 200,
+                  color: AppColors.background,
+                  child: const Center(
+                    child: Text('Image unavailable',
+                        style: TextStyle(color: AppColors.textGray)),
+                  ),
+                ),
+              ),
+            ),
+            Positioned(
+              top: 8,
+              right: 8,
+              child: GestureDetector(
+                onTap: () => Navigator.pop(ctx),
+                child: Container(
+                  padding: const EdgeInsets.all(6),
+                  decoration: const BoxDecoration(
+                    color: Colors.black54,
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(Icons.close,
+                      color: Colors.white, size: 18),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       decoration: BoxDecoration(
         color: AppColors.white,
         borderRadius: BorderRadius.circular(14),
@@ -291,100 +443,100 @@ class _MenuItemCard extends StatelessWidget {
           ),
         ],
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Category chip
-          Container(
-            width: 44,
-            height: 44,
-            decoration: BoxDecoration(
-              color: AppColors.sageDark.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(10),
+          // ── Item image ─────────────────────────────────────────────
+          if (imageUrl.isNotEmpty)
+            GestureDetector(
+              onTap: () => _viewImage(context),
+              child: ClipRRect(
+                borderRadius: const BorderRadius.vertical(
+                    top: Radius.circular(14)),
+                child: Image.network(
+                  imageUrl,
+                  width: double.infinity,
+                  height: 140,
+                  fit: BoxFit.cover,
+                  errorBuilder: (context, error, stack) => const SizedBox(),
+                ),
+              ),
             ),
-            child: const Icon(Icons.fastfood_outlined,
-                color: AppColors.sageDark, size: 22),
-          ),
-          const SizedBox(width: 12),
 
-          // Name + category
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+          // ── Item details row ───────────────────────────────────────
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            child: Row(
               children: [
-                Text(
-                  item.name,
-                  style: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.titleDark,
+                if (imageUrl.isEmpty)
+                  Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: AppColors.sageDark.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Icon(Icons.fastfood_outlined,
+                        color: AppColors.sageDark, size: 22),
+                  ),
+                if (imageUrl.isEmpty) const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        name,
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.titleDark,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Row(
+                        children: [
+                          Text(category,
+                              style: const TextStyle(
+                                  fontSize: 12, color: AppColors.textGray)),
+                          const SizedBox(width: 8),
+                          Text(
+                            'SAR ${price.toStringAsFixed(2)}',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.sageDark,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 2),
-                Row(
-                  children: [
-                    Text(
-                      item.category,
-                      style: const TextStyle(
-                          fontSize: 12, color: AppColors.textGray),
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      'SAR ${item.price.toStringAsFixed(2)}',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.sageDark,
-                      ),
-                    ),
-                  ],
+                Switch(
+                  value: available,
+                  onChanged: onToggle,
+                  activeThumbColor: AppColors.sageDark,
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                IconButton(
+                  icon: const Icon(Icons.edit_outlined,
+                      color: AppColors.sageDark, size: 20),
+                  onPressed: onEdit,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.delete_outline,
+                      color: Colors.red, size: 20),
+                  onPressed: onDelete,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(),
                 ),
               ],
             ),
-          ),
-
-          // Toggle availability
-          Switch(
-            value: item.available,
-            onChanged: onToggle,
-            activeThumbColor: AppColors.sageDark,
-            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          ),
-
-          // Edit
-          IconButton(
-            icon: const Icon(Icons.edit_outlined,
-                color: AppColors.sageDark, size: 20),
-            onPressed: onEdit,
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(),
-          ),
-
-          // Delete
-          IconButton(
-            icon: const Icon(Icons.delete_outline,
-                color: Colors.red, size: 20),
-            onPressed: onDelete,
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(),
           ),
         ],
       ),
     );
   }
-}
-
-// ── Data model ─────────────────────────────────────────────────────────────────
-
-class _MenuItem {
-  String name;
-  double price;
-  String category;
-  bool available;
-
-  _MenuItem({
-    required this.name,
-    required this.price,
-    required this.category,
-    required this.available,
-  });
 }

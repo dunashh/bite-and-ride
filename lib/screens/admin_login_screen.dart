@@ -1,6 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:firebase_auth/firebase_auth.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
 import '../theme/app_colors.dart';
 import 'admin_main_screen.dart';
 import 'admin_forgot_password_screen.dart';
@@ -15,8 +13,7 @@ class AdminLoginScreen extends StatefulWidget {
 class _AdminLoginScreenState extends State<AdminLoginScreen> {
   final _emailCtrl = TextEditingController();
   final _passCtrl  = TextEditingController();
-  bool _obscure   = true;
-  bool _isLoading = false;
+  bool _obscure = true;
 
   @override
   void dispose() {
@@ -48,75 +45,6 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
             const BorderSide(color: AppColors.sageDark, width: 1.5),
       ),
     );
-  }
-
-  void _showError(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        backgroundColor: Colors.redAccent,
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
-  }
-
-  String _friendlyError(String code) {
-    switch (code) {
-      case 'user-not-found':
-        return 'No admin account found for this email.';
-      case 'wrong-password':
-      case 'invalid-credential':
-        return 'Incorrect email or password.';
-      case 'invalid-email':
-        return 'Please enter a valid email address.';
-      case 'user-disabled':
-        return 'This account has been disabled.';
-      case 'too-many-requests':
-        return 'Too many attempts. Please try again later.';
-      default:
-        return 'Login failed. Please try again.';
-    }
-  }
-
-  Future<void> _login() async {
-    final email    = _emailCtrl.text.trim();
-    final password = _passCtrl.text;
-
-    if (email.isEmpty || password.isEmpty) {
-      _showError('Please enter your email and password.');
-      return;
-    }
-
-    setState(() => _isLoading = true);
-
-    try {
-      final credential = await FirebaseAuth.instance
-          .signInWithEmailAndPassword(email: email, password: password);
-
-      // Verify this user is actually an admin
-      final doc = await FirebaseFirestore.instance
-          .collection('admins')
-          .doc(credential.user!.uid)
-          .get();
-
-      if (!mounted) return;
-
-      if (!doc.exists) {
-        await FirebaseAuth.instance.signOut();
-        _showError('You are not authorized as an admin.');
-        return;
-      }
-
-      Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(builder: (_) => const AdminMainScreen()),
-      );
-    } on FirebaseAuthException catch (e) {
-      if (!mounted) return;
-      _showError(_friendlyError(e.code));
-    } finally {
-      if (mounted) setState(() => _isLoading = false);
-    }
   }
 
   @override
@@ -175,7 +103,7 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
 
                 // ── Email ─────────────────────────────────────────
                 const Text(
-                  'Email',
+                  'Email / Username',
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
@@ -252,7 +180,12 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
                   width: double.infinity,
                   height: 52,
                   child: ElevatedButton(
-                    onPressed: _isLoading ? null : _login,
+                    onPressed: () => Navigator.pushReplacement(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const AdminMainScreen(),
+                      ),
+                    ),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppColors.sageDark,
                       foregroundColor: AppColors.white,
@@ -261,22 +194,13 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
                       ),
                       elevation: 0,
                     ),
-                    child: _isLoading
-                        ? const SizedBox(
-                            width: 22,
-                            height: 22,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2.5,
-                              color: Colors.white,
-                            ),
-                          )
-                        : const Text(
-                            'Log In',
-                            style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 16,
-                            ),
-                          ),
+                    child: const Text(
+                      'Log In',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 16,
+                      ),
+                    ),
                   ),
                 ),
               ],

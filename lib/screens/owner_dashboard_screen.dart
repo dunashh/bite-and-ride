@@ -1,5 +1,6 @@
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
-import 'package:permission_handler/permission_handler.dart';
 import '../theme/app_colors.dart';
 import 'owner_notifications_screen.dart';
 import 'owner_subscription_screen.dart';
@@ -14,23 +15,78 @@ class OwnerDashboardScreen extends StatefulWidget {
 }
 
 class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
+  Map<String, dynamic>? _ownerData;
+  int _menuItemCount = 0;
+  bool _loading = true;
+
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _requestLocationPermission();
-    });
+    _loadData();
   }
 
-  Future<void> _requestLocationPermission() async {
-    final status = await Permission.location.status;
-    if (status.isDenied || status.isRestricted) {
-      await Permission.location.request();
+  Future<void> _loadData() async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) return;
+
+    final ownerDoc = await FirebaseFirestore.instance
+        .collection('owners')
+        .doc(uid)
+        .get();
+
+    final menuSnap = await FirebaseFirestore.instance
+        .collection('owners')
+        .doc(uid)
+        .collection('menu')
+        .get();
+
+    if (mounted) {
+      setState(() {
+        _ownerData     = ownerDoc.data();
+        _menuItemCount = menuSnap.docs.length;
+        _loading       = false;
+      });
     }
+  }
+
+  String get _subscriptionStatus {
+    final sub = _ownerData?['subscription'];
+    if (sub == null) return 'None';
+    final status = sub['status'] as String? ?? 'none';
+    switch (status) {
+      case 'active':  return 'Active';
+      case 'pending': return 'Pending';
+      case 'expired': return 'Expired';
+      default:        return 'None';
+    }
+  }
+
+  Color get _subscriptionColor {
+    switch (_subscriptionStatus) {
+      case 'Active':  return AppColors.green;
+      case 'Pending': return const Color(0xFFF59E0B);
+      case 'Expired': return AppColors.error;
+      default:        return AppColors.textGray;
+    }
+  }
+
+  String get _subscriptionSubtitle {
+    final sub = _ownerData?['subscription'];
+    if (sub == null) return 'No plan selected';
+    if (sub['status'] == 'pending') return 'Awaiting confirmation';
+    final exp = sub['expiresAt'];
+    if (exp is Timestamp) {
+      final d = exp.toDate();
+      return 'Expires ${d.day}/${d.month}/${d.year}';
+    }
+    return sub['label'] ?? '';
   }
 
   @override
   Widget build(BuildContext context) {
+    final name = _ownerData?['fullName'] ?? '';
+    final address = _ownerData?['operatingAddress'] ?? 'Not set';
+
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
@@ -75,117 +131,123 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
           const SizedBox(width: 8),
         ],
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // ── Greeting ──────────────────────────────────────────────
-            const Text(
-              'Hello,',
-              style: TextStyle(fontSize: 15, color: AppColors.textGray),
-            ),
-            const Text(
-              'Reema Saleh',
-              style: TextStyle(
-                fontSize: 24,
-                fontWeight: FontWeight.w800,
-                color: AppColors.titleDark,
-              ),
-            ),
-            const SizedBox(height: 20),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator(color: AppColors.sageDark))
+          : SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // ── Greeting ──────────────────────────────────────────
+                  const Text(
+                    'Hello,',
+                    style: TextStyle(fontSize: 15, color: AppColors.textGray),
+                  ),
+                  Text(
+                    name.isNotEmpty ? name : 'Owner',
+                    style: const TextStyle(
+                      fontSize: 24,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.titleDark,
+                    ),
+                  ),
+                  const SizedBox(height: 20),
 
-            // ── Status Cards ──────────────────────────────────────────
-            Row(
-              children: [
-                Expanded(
-                  child: GestureDetector(
-                    onTap: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => const OwnerSubscriptionScreen(),
+                  // ── Status Cards ──────────────────────────────────────
+                  Row(
+                    children: [
+                      Expanded(
+                        child: GestureDetector(
+                          onTap: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => const OwnerSubscriptionScreen(),
+                            ),
+                          ),
+                          child: _StatusCard(
+                            icon: Icons.credit_card_outlined,
+                            title: 'Subscription',
+                            value: _subscriptionStatus,
+                            valueColor: _subscriptionColor,
+                            subtitle: _subscriptionSubtitle,
+                          ),
+                        ),
                       ),
-                    ),
-                    child: _StatusCard(
-                      icon: Icons.credit_card_outlined,
-                      title: 'Subscription',
-                      value: 'Active',
-                      valueColor: AppColors.green,
-                      subtitle: 'Expires Dec 31, 2025',
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: _StatusCard(
+                          icon: Icons.location_on_outlined,
+                          title: 'Location',
+                          value: address.length > 16
+                              ? '${address.substring(0, 16)}…'
+                              : address,
+                          valueColor: AppColors.sageDark,
+                          subtitle: _ownerData?['foodTruckName'] ?? '',
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 24),
+
+                  // ── Quick Actions ─────────────────────────────────────
+                  const Text(
+                    'Quick Actions',
+                    style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.titleDark,
                     ),
                   ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: _StatusCard(
-                    icon: Icons.location_on_outlined,
-                    title: 'Location',
-                    value: 'King Fahd Rd',
-                    valueColor: AppColors.sageDark,
-                    subtitle: 'Riyadh',
+                  const SizedBox(height: 14),
+
+                  Row(
+                    children: [
+                      _QuickActionTile(
+                        icon: Icons.restaurant_menu_outlined,
+                        label: 'Manage\nMenu',
+                        onTap: () => widget.onTabSwitch?.call(1),
+                      ),
+                      const SizedBox(width: 12),
+                      _QuickActionTile(
+                        icon: Icons.calendar_today_outlined,
+                        label: 'Bookings',
+                        onTap: () => widget.onTabSwitch?.call(2),
+                      ),
+                      const SizedBox(width: 12),
+                      _QuickActionTile(
+                        icon: Icons.star_outline,
+                        label: 'Reviews',
+                        onTap: () => widget.onTabSwitch?.call(4),
+                      ),
+                    ],
                   ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 24),
+                  const SizedBox(height: 24),
 
-            // ── Quick Actions ─────────────────────────────────────────
-            const Text(
-              'Quick Actions',
-              style: TextStyle(
-                fontSize: 17,
-                fontWeight: FontWeight.w700,
-                color: AppColors.titleDark,
+                  // ── Today's Summary ───────────────────────────────────
+                  const Text(
+                    "Today's Summary",
+                    style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.titleDark,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  _SummaryCard(
+                    items: [
+                      _SummaryItem(
+                          label: 'Menu Items',
+                          value: '$_menuItemCount',
+                          icon: Icons.fastfood),
+                      const _SummaryItem(
+                          label: 'Bookings', value: '0', icon: Icons.event_note),
+                      const _SummaryItem(
+                          label: 'Reviews', value: '0', icon: Icons.star),
+                    ],
+                  ),
+                ],
               ),
             ),
-            const SizedBox(height: 14),
-
-            Row(
-              children: [
-                _QuickActionTile(
-                  icon: Icons.restaurant_menu_outlined,
-                  label: 'Manage\nMenu',
-                  onTap: () => widget.onTabSwitch?.call(1),
-                ),
-                const SizedBox(width: 12),
-                _QuickActionTile(
-                  icon: Icons.calendar_today_outlined,
-                  label: 'Bookings',
-                  onTap: () => widget.onTabSwitch?.call(2),
-                ),
-                const SizedBox(width: 12),
-                _QuickActionTile(
-                  icon: Icons.star_outline,
-                  label: 'Reviews',
-                  onTap: () => widget.onTabSwitch?.call(4),
-                ),
-              ],
-            ),
-            const SizedBox(height: 24),
-
-            // ── Today's Summary ───────────────────────────────────────
-            const Text(
-              "Today's Summary",
-              style: TextStyle(
-                fontSize: 17,
-                fontWeight: FontWeight.w700,
-                color: AppColors.titleDark,
-              ),
-            ),
-            const SizedBox(height: 14),
-            _SummaryCard(
-              items: const [
-                _SummaryItem(
-                    label: 'New Bookings', value: '3', icon: Icons.event_note),
-                _SummaryItem(
-                    label: 'Menu Items', value: '12', icon: Icons.fastfood),
-                _SummaryItem(
-                    label: 'Reviews', value: '4.0', icon: Icons.star),
-              ],
-            ),
-          ],
-        ),
-      ),
     );
   }
 }
@@ -254,6 +316,8 @@ class _StatusCard extends StatelessWidget {
               fontSize: 11,
               color: AppColors.textGray,
             ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
           ),
         ],
       ),
