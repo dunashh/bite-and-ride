@@ -231,11 +231,12 @@ class _OwnerAccountScreenState extends State<OwnerAccountScreen> {
                   final user = FirebaseAuth.instance.currentUser!;
                   final cred = EmailAuthProvider.credential(
                       email: user.email!, password: current);
+                  final messenger = ScaffoldMessenger.of(context);
                   await user.reauthenticateWithCredential(cred);
                   await user.updatePassword(newPass);
                   if (!ctx.mounted) return;
                   Navigator.pop(ctx);
-                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                  messenger.showSnackBar(SnackBar(
                     content: const Text('Password updated successfully!'),
                     backgroundColor: AppColors.sageDark,
                     behavior: SnackBarBehavior.floating,
@@ -381,6 +382,15 @@ class _OwnerAccountScreenState extends State<OwnerAccountScreen> {
     try {
       final uid = FirebaseAuth.instance.currentUser?.uid;
       if (uid != null) {
+        // Delete menu subcollection first (Firestore doesn't auto-delete subcollections)
+        final menuSnap = await FirebaseFirestore.instance
+            .collection('owners')
+            .doc(uid)
+            .collection('menu')
+            .get();
+        for (final doc in menuSnap.docs) {
+          await doc.reference.delete();
+        }
         await FirebaseFirestore.instance.collection('owners').doc(uid).delete();
         await FirebaseAuth.instance.currentUser?.delete();
       }

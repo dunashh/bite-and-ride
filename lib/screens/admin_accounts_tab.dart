@@ -20,7 +20,7 @@ class AdminAccountsTab extends StatefulWidget {
 }
 
 class _AdminAccountsTabState extends State<AdminAccountsTab> {
-  List<_User> _users = [
+  final List<_User> _users = [
     _User(id: '1', name: 'Khaled',   role: 'Customer', email: 'khaled@t...',  joined: '2025/12/05'),
     _User(id: '2', name: 'Omar',     role: 'Owner',    email: 'omar@t...',    joined: '2025/12/05'),
     _User(id: '3', name: 'Sarah',    role: 'Customer', email: 'sarah@t...',   joined: '2025/11/03'),
@@ -206,7 +206,7 @@ class _AdminAccountsTabState extends State<AdminAccountsTab> {
                 ),
                 child: ListView.separated(
                   itemCount: filtered.length,
-                  separatorBuilder: (_, __) => const Divider(
+                  separatorBuilder: (_, _) => const Divider(
                       height: 1, color: Color(0xFFF0F0F0)),
                   itemBuilder: (_, i) {
                     final u = filtered[i];

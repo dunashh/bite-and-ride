@@ -86,7 +86,7 @@ class BookingHistoryContent extends StatelessWidget {
               return ListView.separated(
                 padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
                 itemCount: docs.length,
-                separatorBuilder: (_, __) => const SizedBox(height: 14),
+                separatorBuilder: (_, _) => const SizedBox(height: 14),
                 itemBuilder: (_, i) {
                   final doc = docs[i];
                   final data = doc.data() as Map<String, dynamic>;

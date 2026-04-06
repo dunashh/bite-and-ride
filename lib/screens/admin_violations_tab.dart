@@ -153,7 +153,7 @@ class _AdminViolationsTabState extends State<AdminViolationsTab> {
                         color: AppColors.titleDark)),
                 const SizedBox(height: 8),
                 DropdownButtonFormField<String>(
-                  value: _selectedUser,
+                  value: _selectedUser, // ignore: deprecated_member_use
                   decoration: _fieldDeco(
                       'Select a food truck owner...'),
                   items: _users
@@ -173,7 +173,7 @@ class _AdminViolationsTabState extends State<AdminViolationsTab> {
                         color: AppColors.titleDark)),
                 const SizedBox(height: 8),
                 DropdownButtonFormField<String>(
-                  value: _selectedType,
+                  value: _selectedType, // ignore: deprecated_member_use
                   decoration:
                       _fieldDeco('Select violation type...'),
                   items: _types

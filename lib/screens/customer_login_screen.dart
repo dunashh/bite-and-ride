@@ -118,8 +118,7 @@ class _CustomerLoginScreenState extends State<CustomerLoginScreen>
 
       if (e.code == 'wrong-password' || e.code == 'invalid-credential') {
         try {
-          final methods =
-              await FirebaseAuth.instance.fetchSignInMethodsForEmail(email);
+          final methods = await FirebaseAuth.instance.fetchSignInMethodsForEmail(email); // ignore: deprecated_member_use
           if (!mounted) return;
           if (methods.isEmpty) {
             _showError('This email is not registered. Please sign up first.');
@@ -238,8 +237,8 @@ class _CustomerLoginScreenState extends State<CustomerLoginScreen>
     Navigator.push(
       context,
       PageRouteBuilder(
-        pageBuilder: (_, animation, __) => const CustomerSignupScreen(),
-        transitionsBuilder: (_, animation, __, child) => SlideTransition(
+        pageBuilder: (_, animation, _) => const CustomerSignupScreen(),
+        transitionsBuilder: (_, animation, _, child) => SlideTransition(
           position: Tween<Offset>(
             begin: const Offset(1.0, 0),
             end: Offset.zero,

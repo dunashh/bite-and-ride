@@ -100,8 +100,7 @@ class _OwnerLoginPageState extends State<OwnerLoginPage>
 
       if (e.code == 'wrong-password' || e.code == 'invalid-credential') {
         try {
-          final methods =
-              await FirebaseAuth.instance.fetchSignInMethodsForEmail(email);
+          final methods = await FirebaseAuth.instance.fetchSignInMethodsForEmail(email); // ignore: deprecated_member_use
           if (!mounted) return;
           if (methods.isEmpty) {
             _showError('This email is not registered. Please sign up first.');
@@ -202,8 +201,8 @@ class _OwnerLoginPageState extends State<OwnerLoginPage>
     Navigator.push(
       context,
       PageRouteBuilder(
-        pageBuilder: (_, animation, __) => const OwnerSignupScreen(),
-        transitionsBuilder: (_, animation, __, child) => SlideTransition(
+        pageBuilder: (_, animation, _) => const OwnerSignupScreen(),
+        transitionsBuilder: (_, animation, _, child) => SlideTransition(
           position: Tween<Offset>(
             begin: const Offset(1.0, 0),
             end: Offset.zero,

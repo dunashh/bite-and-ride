@@ -232,12 +232,13 @@ class _AccountScreenState extends State<AccountScreen> {
                           email: user.email!,
                           password: current,
                         );
+                        final messenger = ScaffoldMessenger.of(context);
                         await user.reauthenticateWithCredential(cred);
                         await user.updatePassword(newPass);
 
                         if (!ctx.mounted) return;
                         Navigator.pop(ctx);
-                        ScaffoldMessenger.of(context).showSnackBar(
+                        messenger.showSnackBar(
                           SnackBar(
                             content: const Text('Password updated successfully!'),
                             backgroundColor: AppColors.sageDark,
@@ -310,6 +311,7 @@ class _AccountScreenState extends State<AccountScreen> {
       Navigator.pop(context);
       return;
     }
+    final navigator = Navigator.of(context);
     final discard = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -334,8 +336,8 @@ class _AccountScreenState extends State<AccountScreen> {
         ],
       ),
     );
-    if ((discard ?? false) && context.mounted) {
-      Navigator.pop(context);
+    if (discard ?? false) {
+      navigator.pop();
     }
   }
 

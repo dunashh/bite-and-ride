@@ -11,8 +11,43 @@ class OwnerReviewsScreen extends StatelessWidget {
   Stream<QuerySnapshot> get _reviewsStream => FirebaseFirestore.instance
       .collection('reviews')
       .where('ownerId', isEqualTo: _uid)
-      .orderBy('createdAt', descending: true)
       .snapshots();
+
+  Future<void> _deleteReply(BuildContext context, String docId) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape:
+            RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text('Delete Reply',
+            style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+                color: AppColors.titleDark)),
+        content: const Text('Are you sure you want to delete your reply?',
+            style: TextStyle(fontSize: 14, color: AppColors.textGray)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel',
+                style: TextStyle(color: AppColors.textGray)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete',
+                style: TextStyle(
+                    color: Colors.red, fontWeight: FontWeight.w700)),
+          ),
+        ],
+      ),
+    );
+    if (confirm == true) {
+      await FirebaseFirestore.instance
+          .collection('reviews')
+          .doc(docId)
+          .update({'ownerReply': FieldValue.delete()});
+    }
+  }
 
   Future<void> _saveReply(String docId, String reply) async {
     await FirebaseFirestore.instance
@@ -46,7 +81,13 @@ class OwnerReviewsScreen extends StatelessWidget {
                 child: CircularProgressIndicator(color: AppColors.sageDark));
           }
 
-          final docs = snap.data?.docs ?? [];
+          final docs = snap.data?.docs ?? []
+            ..sort((a, b) {
+              final aTs = (a.data() as Map<String, dynamic>)['createdAt'];
+              final bTs = (b.data() as Map<String, dynamic>)['createdAt'];
+              if (aTs == null || bTs == null) return 0;
+              return (bTs as Timestamp).compareTo(aTs as Timestamp);
+            });
 
           if (docs.isEmpty) {
             return Center(
@@ -57,7 +98,7 @@ class OwnerReviewsScreen extends StatelessWidget {
                       size: 64, color: AppColors.inputBorder),
                   const SizedBox(height: 16),
                   const Text(
-                    'No reviews yet.\nCustomers who book your truck\nwill leave reviews here.',
+                    'No reviews yet.\nCustomers who visit your truck\nwill leave reviews here.',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                         fontSize: 15,
@@ -199,6 +240,8 @@ class OwnerReviewsScreen extends StatelessWidget {
                       data: data,
                       onReply: () => _showReplyDialog(
                           context, doc.id, data),
+                      onDeleteReply: () =>
+                          _deleteReply(context, doc.id),
                     );
                   },
                 ),
@@ -314,8 +357,13 @@ class OwnerReviewsScreen extends StatelessWidget {
 class _ReviewCard extends StatelessWidget {
   final Map<String, dynamic> data;
   final VoidCallback onReply;
+  final VoidCallback onDeleteReply;
 
-  const _ReviewCard({required this.data, required this.onReply});
+  const _ReviewCard({
+    required this.data,
+    required this.onReply,
+    required this.onDeleteReply,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -345,32 +393,54 @@ class _ReviewCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                data['customerName'] ?? 'Customer',
-                style: const TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.titleDark,
+              Container(
+                width: 40,
+                height: 40,
+                decoration: const BoxDecoration(
+                  color: Color(0xFF5BB274),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(Icons.person, color: Colors.white, size: 22),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          data['customerName'] ?? 'Customer',
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.titleDark,
+                          ),
+                        ),
+                        Text(
+                          dateStr,
+                          style: const TextStyle(
+                              fontSize: 12, color: AppColors.textGray),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Row(
+                      children: List.generate(5, (i) {
+                        return Icon(
+                          i < rating ? Icons.star : Icons.star_border,
+                          color: const Color(0xFFFFC107),
+                          size: 16,
+                        );
+                      }),
+                    ),
+                  ],
                 ),
               ),
-              Text(
-                dateStr,
-                style: const TextStyle(
-                    fontSize: 12, color: AppColors.textGray),
-              ),
             ],
-          ),
-          const SizedBox(height: 6),
-          Row(
-            children: List.generate(5, (i) {
-              return Icon(
-                i < rating ? Icons.star : Icons.star_border,
-                color: const Color(0xFFFFC107),
-                size: 16,
-              );
-            }),
           ),
           const SizedBox(height: 8),
           Text(
@@ -415,16 +485,34 @@ class _ReviewCard extends StatelessWidget {
           ],
 
           const SizedBox(height: 12),
-          GestureDetector(
-            onTap: onReply,
-            child: Text(
-              (reply == null || reply.isEmpty) ? 'Reply' : 'Edit Reply',
-              style: const TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: AppColors.sageDark,
+          Row(
+            children: [
+              GestureDetector(
+                onTap: onReply,
+                child: Text(
+                  (reply == null || reply.isEmpty) ? 'Reply' : 'Edit Reply',
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.sageDark,
+                  ),
+                ),
               ),
-            ),
+              if (reply != null && reply.isNotEmpty) ...[
+                const SizedBox(width: 16),
+                GestureDetector(
+                  onTap: onDeleteReply,
+                  child: const Text(
+                    'Delete Reply',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.red,
+                    ),
+                  ),
+                ),
+              ],
+            ],
           ),
         ],
       ),

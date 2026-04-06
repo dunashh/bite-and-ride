@@ -4,8 +4,6 @@ import '../theme/app_colors.dart';
 class NotificationsScreen extends StatelessWidget {
   const NotificationsScreen({super.key});
 
-  static const Color _orange = Color(0xFFE87B3A);
-
   static const List<_NotifData> _items = [
     _NotifData(
       category: 'System Update',
@@ -56,7 +54,7 @@ class NotificationsScreen extends StatelessWidget {
       body: ListView.separated(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
         itemCount: _items.length,
-        separatorBuilder: (_, __) => const SizedBox(height: 12),
+        separatorBuilder: (_, _) => const SizedBox(height: 12),
         itemBuilder: (_, i) => _NotifCard(data: _items[i]),
       ),
       bottomNavigationBar: _BottomNav(activeIndex: 0, context: context),

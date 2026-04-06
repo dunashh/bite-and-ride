@@ -18,6 +18,8 @@ class OwnerDashboardScreen extends StatefulWidget {
 class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
   Map<String, dynamic>? _ownerData;
   int _menuItemCount = 0;
+  int _reviewCount = 0;
+  int _bookingCount = 0;
   bool _loading = true;
 
   @override
@@ -49,10 +51,22 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
         .collection('menu')
         .get();
 
+    final reviewSnap = await FirebaseFirestore.instance
+        .collection('reviews')
+        .where('ownerId', isEqualTo: uid)
+        .get();
+
+    final bookingSnap = await FirebaseFirestore.instance
+        .collection('bookings')
+        .where('ownerId', isEqualTo: uid)
+        .get();
+
     if (mounted) {
       setState(() {
         _ownerData     = ownerDoc.data();
         _menuItemCount = menuSnap.docs.length;
+        _reviewCount   = reviewSnap.docs.length;
+        _bookingCount  = bookingSnap.docs.length;
         _loading       = false;
       });
     }
@@ -248,10 +262,10 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
                           label: 'Menu Items',
                           value: '$_menuItemCount',
                           icon: Icons.fastfood),
-                      const _SummaryItem(
-                          label: 'Bookings', value: '0', icon: Icons.event_note),
-                      const _SummaryItem(
-                          label: 'Reviews', value: '0', icon: Icons.star),
+                      _SummaryItem(
+                          label: 'Bookings', value: '$_bookingCount', icon: Icons.event_note),
+                      _SummaryItem(
+                          label: 'Reviews', value: '$_reviewCount', icon: Icons.star),
                     ],
                   ),
                 ],

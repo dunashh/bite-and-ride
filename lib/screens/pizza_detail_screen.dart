@@ -293,7 +293,7 @@ class _PizzaDetailScreenState extends State<PizzaDetailScreen> {
             onTap: () => Navigator.push(
               context,
               MaterialPageRoute(
-                builder: (_) => const CustomerReviewsScreen(restaurantType: 'slyce'),
+                builder: (_) => const CustomerReviewsScreen(ownerId: '', truckName: 'Slyce'),
               ),
             ),
             child: Container(

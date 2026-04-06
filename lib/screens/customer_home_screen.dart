@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import '../theme/app_colors.dart';
 import 'truck_detail_screen.dart';
+import 'customer_reviews_screen.dart';
 import 'book_event_screen.dart';
 import 'booking_history_screen.dart';
 import 'account_screen.dart';
@@ -222,12 +223,13 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
     return ListView.separated(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
       itemCount: results.length,
-      separatorBuilder: (_, __) => const SizedBox(height: 10),
+      separatorBuilder: (_, _) => const SizedBox(height: 10),
       itemBuilder: (_, i) {
         final doc = results[i];
         final data = doc.data() as Map<String, dynamic>;
         final types = List<String>.from(data['truckTypes'] as List? ?? []);
         return _TruckCard(
+          ownerId: doc.id,
           data: data,
           onViewMenu: () => Navigator.push(
             context,
@@ -484,6 +486,7 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
                       return Padding(
                         padding: const EdgeInsets.only(bottom: 14),
                         child: _TruckCard(
+                          ownerId: doc.id,
                           data: data,
                           onViewMenu: () => Navigator.push(
                             context,
@@ -567,11 +570,13 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
 // ── Truck card (Firestore data) ───────────────────────────────────────────────
 
 class _TruckCard extends StatelessWidget {
+  final String ownerId;
   final Map<String, dynamic> data;
   final VoidCallback onViewMenu;
   final VoidCallback onBook;
 
   const _TruckCard({
+    required this.ownerId,
     required this.data,
     required this.onViewMenu,
     required this.onBook,
@@ -616,7 +621,7 @@ class _TruckCard extends StatelessWidget {
                   ? Image.network(
                       photoUrl,
                       fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => _bannerPlaceholder(types),
+                      errorBuilder: (_, _, _) => _bannerPlaceholder(types),
                     )
                   : _bannerPlaceholder(types),
             ),
@@ -638,7 +643,7 @@ class _TruckCard extends StatelessWidget {
                         child: photoUrl.isNotEmpty
                             ? Image.network(photoUrl,
                                 fit: BoxFit.cover,
-                                errorBuilder: (_, __, ___) =>
+                                errorBuilder: (_, _, _) =>
                                     _logoPlaceholder())
                             : _logoPlaceholder(),
                       ),
@@ -671,6 +676,7 @@ class _TruckCard extends StatelessWidget {
                         ],
                       ),
                     ),
+                    _TruckRatingBadge(ownerId: ownerId, truckName: name, truckPhotoUrl: photoUrl),
                   ],
                 ),
                 if (address.isNotEmpty) ...[
@@ -821,6 +827,101 @@ class _NavItem extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+// ── Truck rating badge (live from Firestore) ──────────────────────────────────
+
+class _TruckRatingBadge extends StatelessWidget {
+  final String ownerId;
+  final String truckName;
+  final String truckPhotoUrl;
+
+  const _TruckRatingBadge({
+    required this.ownerId,
+    required this.truckName,
+    required this.truckPhotoUrl,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<QuerySnapshot>(
+      stream: FirebaseFirestore.instance
+          .collection('reviews')
+          .where('ownerId', isEqualTo: ownerId)
+          .snapshots(),
+      builder: (context, snap) {
+        final docs = snap.data?.docs ?? [];
+        void onTap() => Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => CustomerReviewsScreen(
+                  ownerId: ownerId,
+                  truckName: truckName,
+                  truckPhotoUrl: truckPhotoUrl,
+                ),
+              ),
+            );
+
+        if (docs.isEmpty) {
+          return GestureDetector(
+            onTap: onTap,
+            child: const Text(
+              'No reviews yet',
+              style: TextStyle(
+                fontSize: 11,
+                color: AppColors.textGray,
+                decoration: TextDecoration.underline,
+              ),
+            ),
+          );
+        }
+
+        final ratings = docs
+            .map((d) =>
+                ((d.data() as Map<String, dynamic>)['rating'] as num?)
+                    ?.toDouble() ??
+                0.0)
+            .toList();
+        final avg = ratings.reduce((a, b) => a + b) / ratings.length;
+
+        return GestureDetector(
+          onTap: onTap,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ...List.generate(5, (i) {
+                IconData icon;
+                if (i < avg.floor()) {
+                  icon = Icons.star;
+                } else if (i < avg && avg - avg.floor() >= 0.5) {
+                  icon = Icons.star_half;
+                } else {
+                  icon = Icons.star_outline;
+                }
+                return Icon(icon, size: 13, color: const Color(0xFFF5C518));
+              }),
+              const SizedBox(width: 4),
+              Text(
+                avg.toStringAsFixed(1),
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.titleDark,
+                  decoration: TextDecoration.underline,
+                ),
+              ),
+              const SizedBox(width: 3),
+              Text(
+                '(${docs.length})',
+                style: const TextStyle(
+                    fontSize: 11, color: AppColors.textGray),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }

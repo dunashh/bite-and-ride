@@ -62,8 +62,8 @@ class _OwnerLoginScreenState extends State<OwnerLoginScreen>
     Navigator.push(
       context,
       PageRouteBuilder(
-        pageBuilder: (_, animation, __) => const OwnerSignupScreen(),
-        transitionsBuilder: (_, animation, __, child) => SlideTransition(
+        pageBuilder: (_, animation, _) => const OwnerSignupScreen(),
+        transitionsBuilder: (_, animation, _, child) => SlideTransition(
           position: Tween<Offset>(
             begin: const Offset(1.0, 0),
             end: Offset.zero,
@@ -110,7 +110,7 @@ class _OwnerLoginScreenState extends State<OwnerLoginScreen>
                   borderRadius: BorderRadius.circular(20),
                   boxShadow: [
                     BoxShadow(
-                      color: Colors.black.withOpacity(0.07),
+                      color: Colors.black.withValues(alpha: 0.07),
                       blurRadius: 20,
                       offset: const Offset(0, 8),
                     ),

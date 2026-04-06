@@ -142,7 +142,7 @@ class _CustomerMenuScreenState extends State<CustomerMenuScreen> {
                   ? Image.network(
                       widget.truckPhotoUrl,
                       fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => _heroBg(),
+                      errorBuilder: (_, _, _) => _heroBg(),
                     )
                   : _heroBg(),
             ),
@@ -224,7 +224,7 @@ class _CustomerMenuScreenState extends State<CustomerMenuScreen> {
                   ? Image.network(
                       widget.truckPhotoUrl,
                       fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => Container(
+                      errorBuilder: (_, _, _) => Container(
                         color: AppColors.sageDark.withValues(alpha: 0.15),
                         child: const Icon(Icons.storefront_outlined,
                             color: AppColors.sageDark, size: 24),
@@ -338,7 +338,7 @@ class _CustomerMenuItemCard extends StatelessWidget {
                 height: 150,
                 width: double.infinity,
                 fit: BoxFit.cover,
-                errorBuilder: (_, __, ___) => const SizedBox(),
+                errorBuilder: (_, _, _) => const SizedBox(),
               ),
             ),
           Padding(
@@ -663,7 +663,7 @@ class _TruckDetailScreenState extends State<TruckDetailScreen> {
             onTap: () => Navigator.push(
               context,
               MaterialPageRoute(
-                builder: (_) => const CustomerReviewsScreen(restaurantType: 'taco'),
+                builder: (_) => const CustomerReviewsScreen(ownerId: '', truckName: 'LOS TACOS'),
               ),
             ),
             child: Container(
@@ -994,7 +994,7 @@ class _WaffleCartScreenState extends State<WaffleCartScreen> {
             onTap: () => Navigator.push(
               context,
               MaterialPageRoute(
-                builder: (_) => const CustomerReviewsScreen(restaurantType: 'waffle'),
+                builder: (_) => const CustomerReviewsScreen(ownerId: '', truckName: 'Waffle Cart'),
               ),
             ),
             child: Container(

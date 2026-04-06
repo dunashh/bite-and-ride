@@ -11,7 +11,7 @@ class TruckLogo extends StatelessWidget {
       width: size,
       height: size,
       decoration: BoxDecoration(
-        color: AppColors.circleGreenStart.withOpacity(0.2),
+        color: AppColors.circleGreenStart.withValues(alpha: 0.2),
         shape: BoxShape.circle,
         border: Border.all(color: AppColors.circleBorder, width: 2),
       ),
@@ -33,15 +33,15 @@ class _TruckPainter extends CustomPainter {
 
     final bodyPaint   = Paint()..color = AppColors.buttonYellow;
     final roofPaint   = Paint()..color = AppColors.buttonYellowEnd;
-    final windowPaint = Paint()..color = AppColors.circleGreenStart.withOpacity(0.7);
+    final windowPaint = Paint()..color = AppColors.circleGreenStart.withValues(alpha: 0.7);
     final wheelPaint  = Paint()..color = AppColors.titleDark;
     final rimPaint    = Paint()..color = AppColors.inputBorder;
     final doorPaint   = Paint()
-      ..color = Colors.white.withOpacity(0.4)
+      ..color = Colors.white.withValues(alpha: 0.4)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.5;
     final stripePaint = Paint()
-      ..color = Colors.white.withOpacity(0.25)
+      ..color = Colors.white.withValues(alpha: 0.25)
       ..strokeWidth = 3;
 
     // Body
@@ -77,7 +77,7 @@ class _TruckPainter extends CustomPainter {
         Rect.fromLTWH(cx - 10, cy - 10, 18, 12),
         const Radius.circular(3),
       ),
-      Paint()..color = Colors.white.withOpacity(0.6),
+      Paint()..color = Colors.white.withValues(alpha: 0.6),
     );
 
     // Door line
