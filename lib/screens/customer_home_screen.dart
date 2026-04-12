@@ -26,6 +26,7 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
 
   List<QueryDocumentSnapshot> _allOwners = [];
   StreamSubscription? _ownersSub;
+  final ScrollController _chipScrollController = ScrollController();
 
   // Mini-map markers
   Set<Marker> _miniMarkers = {};
@@ -72,15 +73,25 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
     });
   }
 
-  final List<String> _categories = [
-    'All', 'Tacos', 'Pizza', 'Burger', 'Coffee',
-    'Shawarma', 'Sushi', 'Desserts', 'Smoothies',
-    'Sandwiches', 'Grills', 'Fries', 'Tea',
+  final List<Map<String, dynamic>> _categories = [
+    {'label': 'All',        'icon': Icons.apps},
+    {'label': 'Tacos',      'icon': Icons.local_dining},
+    {'label': 'Pizza',      'icon': Icons.local_pizza},
+    {'label': 'Burger',     'icon': Icons.lunch_dining},
+    {'label': 'Coffee',     'icon': Icons.coffee},
+    {'label': 'Shawarma',   'icon': Icons.kebab_dining},
+    {'label': 'Sushi',      'icon': Icons.set_meal},
+    {'label': 'Desserts',   'icon': Icons.icecream},
+    {'label': 'Smoothies',  'icon': Icons.local_bar},
+    {'label': 'Sandwiches', 'icon': Icons.bakery_dining},
+    {'label': 'Grills',     'icon': Icons.outdoor_grill},
+    {'label': 'Fries',      'icon': Icons.fastfood},
+    {'label': 'Tea',        'icon': Icons.emoji_food_beverage},
   ];
 
   // Filter by category only (for Recommended Trucks)
   List<QueryDocumentSnapshot> _filterByCategory(List<QueryDocumentSnapshot> docs) {
-    final cat = _selectedCategory == 0 ? null : _categories[_selectedCategory];
+    final cat = _selectedCategory == 0 ? null : _categories[_selectedCategory]['label'] as String;
     return docs.where((doc) {
       final data = doc.data() as Map<String, dynamic>;
       final types = List<String>.from(data['truckTypes'] as List? ?? []);
@@ -107,6 +118,7 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
   void dispose() {
     _ownersSub?.cancel();
     _searchController.dispose();
+    _chipScrollController.dispose();
     super.dispose();
   }
 
@@ -341,46 +353,56 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
   // ── Category chips ────────────────────────────────────────────────────────────
 
   Widget _buildCategoryChips() {
-    return SizedBox(
-      height: 36,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        itemCount: _categories.length,
-        separatorBuilder: (_, index) => const SizedBox(width: 8),
-        itemBuilder: (_, index) {
+    return Scrollbar(
+      controller: _chipScrollController,
+      thumbVisibility: true,
+      child: SingleChildScrollView(
+      controller: _chipScrollController,
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+      child: Row(
+        children: List.generate(_categories.length, (index) {
           final selected = _selectedCategory == index;
-          return GestureDetector(
-            onTap: () => setState(() => _selectedCategory = index),
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 200),
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
-              decoration: BoxDecoration(
-                color: selected ? AppColors.buttonYellow : AppColors.white,
-                borderRadius: BorderRadius.circular(20),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.06),
-                    blurRadius: 4,
-                  ),
-                ],
-              ),
-              child: Text(
-                _categories[index],
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight:
-                      selected ? FontWeight.w700 : FontWeight.w500,
-                  color: selected
-                      ? AppColors.titleDark
-                      : AppColors.textGray,
+          final label = _categories[index]['label'] as String;
+          final icon = _categories[index]['icon'] as IconData;
+          return Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: GestureDetector(
+              onTap: () => setState(() => _selectedCategory = index),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 200),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                decoration: BoxDecoration(
+                  color: selected ? AppColors.buttonYellow : AppColors.white,
+                  borderRadius: BorderRadius.circular(20),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.06),
+                      blurRadius: 4,
+                    ),
+                  ],
+                ),
+                child: Row(
+                  children: [
+                    Icon(icon, size: 14,
+                        color: selected ? AppColors.titleDark : AppColors.textGray),
+                    const SizedBox(width: 5),
+                    Text(
+                      label,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                        color: selected ? AppColors.titleDark : AppColors.textGray,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
           );
-        },
+        }),
       ),
+    ),
     );
   }
 
