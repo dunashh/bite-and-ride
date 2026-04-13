@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
 import '../theme/app_colors.dart';
 import 'customer_login_screen.dart';
 import 'customer_home_screen.dart';
+import 'location_picker_screen.dart';
 
 class CustomerSignupScreen extends StatefulWidget {
   const CustomerSignupScreen({super.key});
@@ -31,6 +33,8 @@ class _CustomerSignupScreenState extends State<CustomerSignupScreen> {
   final _phoneController = TextEditingController();
   final _passwordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
+  final _addressController = TextEditingController();
+  LatLng? _pickedLocation;
 
   @override
   void dispose() {
@@ -39,6 +43,7 @@ class _CustomerSignupScreenState extends State<CustomerSignupScreen> {
     _phoneController.dispose();
     _passwordController.dispose();
     _confirmPasswordController.dispose();
+    _addressController.dispose();
     super.dispose();
   }
 
@@ -88,7 +93,12 @@ class _CustomerSignupScreenState extends State<CustomerSignupScreen> {
         'email': email,
         'phone': phone,
         'gender': _selectedGender,
+        'address': _addressController.text.trim(),
         'createdAt': FieldValue.serverTimestamp(),
+        if (_pickedLocation != null) ...{
+          'latitude':  _pickedLocation!.latitude,
+          'longitude': _pickedLocation!.longitude,
+        },
       });
       if (!mounted) return;
       Navigator.pushAndRemoveUntil(
@@ -218,6 +228,11 @@ class _CustomerSignupScreenState extends State<CustomerSignupScreen> {
               // Gender
               _buildLabel('Gender'),
               _buildGenderDropdown(),
+              const SizedBox(height: 14),
+
+              // Address
+              _buildLabel('Address'),
+              _buildMapPickerButton(),
               const SizedBox(height: 20),
 
               // Sign Up Button
@@ -304,6 +319,69 @@ class _CustomerSignupScreenState extends State<CustomerSignupScreen> {
               const SizedBox(height: 24),
             ],
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMapPickerButton() {
+    final hasLocation = _pickedLocation != null;
+    return GestureDetector(
+      onTap: () async {
+        final result = await Navigator.push<LocationPickerResult>(
+          context,
+          MaterialPageRoute(
+            builder: (_) =>
+                LocationPickerScreen(initialLocation: _pickedLocation),
+          ),
+        );
+        if (result != null && mounted) {
+          setState(() {
+            _pickedLocation = result.location;
+            _addressController.text = result.address;
+          });
+        }
+      },
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+        decoration: BoxDecoration(
+          color: hasLocation
+              ? AppColors.sageDark.withValues(alpha: 0.08)
+              : Colors.white,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: hasLocation ? AppColors.sageDark : AppColors.inputBorder,
+            width: 1.2,
+          ),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              hasLocation ? Icons.location_on : Icons.add_location_alt_outlined,
+              color: hasLocation ? AppColors.sageDark : AppColors.iconGray,
+              size: 20,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                hasLocation
+                    ? _addressController.text
+                    : 'Pin your location on the map',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 14,
+                  color: hasLocation
+                      ? AppColors.sageDark
+                      : AppColors.placeholder,
+                  fontWeight:
+                      hasLocation ? FontWeight.w600 : FontWeight.normal,
+                ),
+              ),
+            ),
+            Icon(Icons.chevron_right, color: AppColors.iconGray, size: 18),
+          ],
         ),
       ),
     );

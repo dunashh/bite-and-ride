@@ -2,8 +2,10 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/services.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
 import '../theme/app_colors.dart';
 import '../widgets/section_header.dart';
+import 'location_picker_screen.dart';
 import 'owner_main_screen.dart';
 
 class OwnerSignupScreen extends StatefulWidget {
@@ -40,6 +42,7 @@ class _OwnerSignupScreenState extends State<OwnerSignupScreen> {
   String? _addressError;
 
   final Set<String> _selectedTruckTypes = {};
+  LatLng? _pickedLocation;
 
   final List<Map<String, dynamic>> _truckTypes = [
     {'label': 'Tacos',      'icon': Icons.local_dining},
@@ -147,6 +150,10 @@ class _OwnerSignupScreenState extends State<OwnerSignupScreen> {
         'photoUrl':         _photoUrlController.text.trim(),
         'role':             'owner',
         'createdAt':        FieldValue.serverTimestamp(),
+        if (_pickedLocation != null) ...{
+          'latitude':  _pickedLocation!.latitude,
+          'longitude': _pickedLocation!.longitude,
+        },
       });
 
       if (!mounted) return;
@@ -372,6 +379,8 @@ class _OwnerSignupScreenState extends State<OwnerSignupScreen> {
                 errorText: _addressError,
                 onClearError: () => setState(() => _addressError = null),
               ),
+              const SizedBox(height: 10),
+              _buildMapPickerButton(),
               const SizedBox(height: 28),
 
               // ── Submit ─────────────────────────────────────────
@@ -442,6 +451,66 @@ class _OwnerSignupScreenState extends State<OwnerSignupScreen> {
               const SizedBox(height: 24),
             ],
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMapPickerButton() {
+    final hasLocation = _pickedLocation != null;
+    return GestureDetector(
+      onTap: () async {
+        final result = await Navigator.push<LocationPickerResult>(
+          context,
+          MaterialPageRoute(
+            builder: (_) =>
+                LocationPickerScreen(initialLocation: _pickedLocation),
+          ),
+        );
+        if (result != null && mounted) {
+          setState(() {
+            _pickedLocation = result.location;
+            _operatingAddressController.text = result.address;
+            _addressError = null;
+          });
+        }
+      },
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+        decoration: BoxDecoration(
+          color: hasLocation
+              ? AppColors.sageDark.withValues(alpha: 0.08)
+              : Colors.white,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: hasLocation ? AppColors.sageDark : AppColors.inputBorder,
+            width: 1.2,
+          ),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              hasLocation ? Icons.location_on : Icons.add_location_alt_outlined,
+              color: hasLocation ? AppColors.sageDark : AppColors.iconGray,
+              size: 20,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                hasLocation
+                    ? 'Location set — tap to change'
+                    : 'Pin your location on the map',
+                style: TextStyle(
+                  fontSize: 14,
+                  color: hasLocation ? AppColors.sageDark : AppColors.placeholder,
+                  fontWeight:
+                      hasLocation ? FontWeight.w600 : FontWeight.normal,
+                ),
+              ),
+            ),
+            Icon(Icons.chevron_right, color: AppColors.iconGray, size: 18),
+          ],
         ),
       ),
     );

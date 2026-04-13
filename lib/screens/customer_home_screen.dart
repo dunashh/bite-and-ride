@@ -34,7 +34,7 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
   @override
   void initState() {
     super.initState();
-    _buildMiniMarkers();
+    _buildMiniMarkers(); // async, runs in background
     _ownersSub = FirebaseFirestore.instance
         .collection('owners')
         .snapshots()
@@ -43,34 +43,27 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
     });
   }
 
-  void _buildMiniMarkers() {
-    setState(() {
-      _miniMarkers = {
-        Marker(
-          markerId: const MarkerId('user'),
-          position: const LatLng(24.7136, 46.6753),
-          icon: BitmapDescriptor.defaultMarkerWithHue(
-              BitmapDescriptor.hueAzure),
-        ),
-        Marker(
-          markerId: const MarkerId('tacos'),
-          position: const LatLng(24.7636, 46.6416),
-          icon: BitmapDescriptor.defaultMarkerWithHue(25),
-        ),
-        Marker(
-          markerId: const MarkerId('slyce'),
-          position: const LatLng(24.7762, 46.7527),
-          icon: BitmapDescriptor.defaultMarkerWithHue(
-              BitmapDescriptor.hueRed),
-        ),
-        Marker(
-          markerId: const MarkerId('waffle'),
-          position: const LatLng(24.6983, 46.6824),
-          icon: BitmapDescriptor.defaultMarkerWithHue(
-              BitmapDescriptor.hueBlue),
-        ),
-      };
-    });
+  Future<void> _buildMiniMarkers() async {
+    try {
+      final snapshot = await FirebaseFirestore.instance
+          .collection('owners')
+          .get();
+
+      final markers = <Marker>{};
+      for (final doc in snapshot.docs) {
+        final data = doc.data();
+        final lat = (data['latitude'] as num?)?.toDouble();
+        final lng = (data['longitude'] as num?)?.toDouble();
+        if (lat == null || lng == null) continue;
+        markers.add(Marker(
+          markerId: MarkerId(doc.id),
+          position: LatLng(lat, lng),
+          icon: BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueOrange),
+        ));
+      }
+
+      if (mounted) setState(() => _miniMarkers = markers);
+    } catch (_) {}
   }
 
   final List<Map<String, dynamic>> _categories = [

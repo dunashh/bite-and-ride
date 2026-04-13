@@ -1,10 +1,14 @@
+import 'dart:convert';
 import 'dart:math';
 import 'dart:ui' as ui;
 
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:flutter_polyline_points/flutter_polyline_points.dart';
+import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
 
 import '../theme/app_colors.dart';
@@ -14,16 +18,18 @@ const _kApiKey = 'AIzaSyDwldh6JfetyNwPomWk3Co2OeCvkAYZ0sI';
 // ── Data model ────────────────────────────────────────────────────────────────
 
 class _TruckPin {
+  final String id;
   final String name;
   final String cuisine;
-  final String logoPath;
+  final String? photoUrl;
   final Color color;
   final LatLng location;
 
   const _TruckPin({
+    required this.id,
     required this.name,
     required this.cuisine,
-    required this.logoPath,
+    this.photoUrl,
     required this.color,
     required this.location,
   });
@@ -39,48 +45,148 @@ class MapScreen extends StatefulWidget {
 }
 
 class _MapScreenState extends State<MapScreen> {
-  static const LatLng _userLocation = LatLng(24.7136, 46.6753);
-
-  static const List<_TruckPin> _trucks = [
-    _TruckPin(
-      name: 'LOS TACOS',
-      cuisine: 'Mexican • Every day is taco day',
-      logoPath: 'assets/images/taco_logo_new.png',
-      color: Color(0xFFE87B3A),
-      location: LatLng(24.7636, 46.6416),
-    ),
-    _TruckPin(
-      name: 'Slyce',
-      cuisine: 'Pizza • Slyce to meet you',
-      logoPath: 'assets/images/slyce_logo_new.png',
-      color: Color(0xFFCC0000),
-      location: LatLng(24.7762, 46.7527),
-    ),
-    _TruckPin(
-      name: 'Waffle Cart',
-      cuisine: 'Dessert • Crispy & irresistible',
-      logoPath: 'assets/images/waffle_logo_new.png',
-      color: Color(0xFF1B3F72),
-      location: LatLng(24.6983, 46.6824),
-    ),
-  ];
+  static const LatLng _defaultLocation = LatLng(24.7136, 46.6753);
+  LatLng _userLocation = const LatLng(24.7136, 46.6753);
 
   GoogleMapController? _mapController;
   _TruckPin? _selected;
   Set<Marker> _markers = {};
   Set<Polyline> _polylines = {};
   bool _loadingRoute = false;
+  bool _loadingTrucks = true;
+  List<_TruckPin> _trucks = [];
 
   @override
   void initState() {
     super.initState();
-    _buildMarkers();
+    _loadUserLocation();
+    _loadTrucks();
+  }
+
+  Future<void> _loadUserLocation() async {
+    try {
+      LocationPermission permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+      if (permission == LocationPermission.denied ||
+          permission == LocationPermission.deniedForever) {
+        return;
+      }
+
+      final position = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(accuracy: LocationAccuracy.high),
+      );
+
+      if (!mounted) return;
+      setState(() {
+        _userLocation = LatLng(position.latitude, position.longitude);
+      });
+
+      _mapController?.animateCamera(
+        CameraUpdate.newLatLngZoom(_userLocation, 12),
+      );
+
+      // Rebuild markers with real location
+      _buildMarkers();
+    } catch (_) {}
   }
 
   @override
   void dispose() {
     _mapController?.dispose();
     super.dispose();
+  }
+
+  // ── Load trucks from Firestore ───────────────────────────────────────────────
+
+  Future<void> _loadTrucks() async {
+    try {
+      final snapshot = await FirebaseFirestore.instance
+          .collection('owners')
+          .get();
+
+      final trucks = <_TruckPin>[];
+      for (final doc in snapshot.docs) {
+        final data = doc.data();
+
+        double? lat = (data['latitude'] as num?)?.toDouble();
+        double? lng = (data['longitude'] as num?)?.toDouble();
+
+        // If no coordinates yet, geocode the operating address and save it
+        if (lat == null || lng == null) {
+          final address = data['operatingAddress'] as String? ?? '';
+          if (address.isNotEmpty) {
+            final coords = await _geocodeAddress(address);
+            if (coords != null) {
+              lat = coords.latitude;
+              lng = coords.longitude;
+              // Cache coordinates back to Firestore
+              FirebaseFirestore.instance
+                  .collection('owners')
+                  .doc(doc.id)
+                  .update({'latitude': lat, 'longitude': lng});
+            }
+          }
+        }
+
+        if (lat == null || lng == null) continue;
+
+        final colorHex = data['brandColor'] as String? ?? '#E87B3A';
+        final truckTypes = (data['truckTypes'] as List<dynamic>?)
+                ?.map((e) => e.toString())
+                .join(', ') ??
+            '';
+        trucks.add(_TruckPin(
+          id: doc.id,
+          name: data['foodTruckName'] as String? ?? 'Food Truck',
+          cuisine: data['cuisineTagline'] as String? ?? truckTypes,
+          photoUrl: data['photoUrl'] as String?,
+          color: _hexToColor(colorHex),
+          location: LatLng(lat, lng),
+        ));
+      }
+
+      if (mounted) {
+        setState(() {
+          _trucks = trucks;
+          _loadingTrucks = false;
+        });
+        _buildMarkers();
+      }
+    } catch (e) {
+      if (mounted) setState(() => _loadingTrucks = false);
+    }
+  }
+
+  Color _hexToColor(String hex) {
+    final clean = hex.replaceAll('#', '');
+    if (clean.length == 6) {
+      return Color(int.parse('FF$clean', radix: 16));
+    }
+    return const Color(0xFFE87B3A);
+  }
+
+  Future<LatLng?> _geocodeAddress(String address) async {
+    try {
+      final uri = Uri.parse(
+        'https://maps.googleapis.com/maps/api/geocode/json'
+        '?address=${Uri.encodeComponent(address)}&key=$_kApiKey',
+      );
+      final response = await http.get(uri);
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        final results = data['results'] as List<dynamic>?;
+        if (results != null && results.isNotEmpty) {
+          final loc = results[0]['geometry']['location'];
+          return LatLng(
+            (loc['lat'] as num).toDouble(),
+            (loc['lng'] as num).toDouble(),
+          );
+        }
+      }
+    } catch (_) {}
+    return null;
   }
 
   // ── Marker building ──────────────────────────────────────────────────────────
@@ -99,9 +205,9 @@ class _MapScreenState extends State<MapScreen> {
 
     // Food truck markers — custom logo pins
     for (final truck in _trucks) {
-      final icon = await _createTruckMarker(truck.logoPath, truck.color);
+      final icon = await _createTruckMarker(truck.photoUrl, truck.color);
       markers.add(Marker(
-        markerId: MarkerId(truck.name),
+        markerId: MarkerId(truck.id),
         position: truck.location,
         icon: icon,
         onTap: () => _onTruckTap(truck),
@@ -145,7 +251,7 @@ class _MapScreenState extends State<MapScreen> {
 
   /// Renders a pin-shaped marker: circular logo + brand-colored pointer.
   Future<BitmapDescriptor> _createTruckMarker(
-      String logoPath, Color brandColor) async {
+      String? photoUrl, Color brandColor) async {
     const double canvasW = 110;
     const double canvasH = 130;
     const double cx = canvasW / 2;
@@ -191,39 +297,49 @@ class _MapScreenState extends State<MapScreen> {
     canvas.drawPath(pointer, Paint()..color = brandColor);
 
     // Logo image clipped to circle
-    try {
-      final data = await rootBundle.load(logoPath);
-      final codec = await ui.instantiateImageCodec(
-        data.buffer.asUint8List(),
-        targetWidth: (radius * 1.7).toInt(),
-        targetHeight: (radius * 1.7).toInt(),
-      );
-      final frame = await codec.getNextFrame();
-      final logoImg = frame.image;
+    bool drewImage = false;
 
-      final clipPath = Path()
-        ..addOval(Rect.fromCircle(
-          center: const Offset(cx, cy),
-          radius: radius - 5,
-        ));
+    // Try loading from network (photoUrl)
+    if (photoUrl != null && photoUrl.isNotEmpty) {
+      try {
+        final response = await http.get(Uri.parse(photoUrl));
+        if (response.statusCode == 200) {
+          final codec = await ui.instantiateImageCodec(
+            response.bodyBytes,
+            targetWidth: (radius * 1.7).toInt(),
+            targetHeight: (radius * 1.7).toInt(),
+          );
+          final frame = await codec.getNextFrame();
+          final logoImg = frame.image;
 
-      canvas
-        ..save()
-        ..clipPath(clipPath)
-        ..drawImageRect(
-          logoImg,
-          Rect.fromLTWH(
-              0, 0, logoImg.width.toDouble(), logoImg.height.toDouble()),
-          Rect.fromCenter(
-            center: const Offset(cx, cy),
-            width: (radius * 1.7),
-            height: (radius * 1.7),
-          ),
-          Paint(),
-        )
-        ..restore();
-    } catch (_) {
-      // Fallback: draw a food-truck emoji / icon shape
+          final clipPath = Path()
+            ..addOval(Rect.fromCircle(
+              center: const Offset(cx, cy),
+              radius: radius - 5,
+            ));
+
+          canvas
+            ..save()
+            ..clipPath(clipPath)
+            ..drawImageRect(
+              logoImg,
+              Rect.fromLTWH(
+                  0, 0, logoImg.width.toDouble(), logoImg.height.toDouble()),
+              Rect.fromCenter(
+                center: const Offset(cx, cy),
+                width: (radius * 1.7),
+                height: (radius * 1.7),
+              ),
+              Paint(),
+            )
+            ..restore();
+          drewImage = true;
+        }
+      } catch (_) {}
+    }
+
+    if (!drewImage) {
+      // Fallback: draw a food-truck emoji
       final textPainter = TextPainter(
         text: const TextSpan(text: '🚚', style: TextStyle(fontSize: 38)),
         textDirection: TextDirection.ltr,
@@ -333,9 +449,9 @@ class _MapScreenState extends State<MapScreen> {
         children: [
           // Full-screen Google Map
           GoogleMap(
-            initialCameraPosition: const CameraPosition(
-              target: LatLng(24.7380, 46.6880),
-              zoom: 11,
+            initialCameraPosition: CameraPosition(
+              target: _userLocation,
+              zoom: 12,
             ),
             onMapCreated: (c) => setState(() => _mapController = c),
             markers: _markers,
@@ -415,6 +531,52 @@ class _MapScreenState extends State<MapScreen> {
             ),
           ),
 
+          // Loading trucks spinner
+          if (_loadingTrucks)
+            Positioned(
+              top: 80,
+              left: 0,
+              right: 0,
+              child: Center(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 16, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(20),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.10),
+                        blurRadius: 8,
+                      ),
+                    ],
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Color(0xFF1A73E8),
+                        ),
+                      ),
+                      SizedBox(width: 8),
+                      Text(
+                        'Loading food trucks…',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                          color: Color(0xFF1A73E8),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+
           // Route loading spinner
           if (_loadingRoute)
             Positioned(
@@ -461,8 +623,8 @@ class _MapScreenState extends State<MapScreen> {
               ),
             ),
 
-          // Tap hint (nothing selected)
-          if (_selected == null && !_loadingRoute)
+          // Tap hint (nothing selected, trucks loaded)
+          if (_selected == null && !_loadingRoute && !_loadingTrucks)
             Positioned(
               bottom: 24,
               left: 0,
@@ -488,7 +650,9 @@ class _MapScreenState extends State<MapScreen> {
                           size: 16, color: AppColors.textGray),
                       const SizedBox(width: 6),
                       Text(
-                        'Tap a food truck to see directions',
+                        _trucks.isEmpty
+                            ? 'No food trucks available'
+                            : 'Tap a food truck to see directions',
                         style: TextStyle(
                           fontSize: 13,
                           color: AppColors.textGray,
@@ -545,11 +709,21 @@ class _MapScreenState extends State<MapScreen> {
                   border: Border.all(color: truck.color, width: 2.5),
                 ),
                 child: ClipOval(
-                  child: Padding(
-                    padding: const EdgeInsets.all(5),
-                    child: Image.asset(truck.logoPath,
-                        fit: BoxFit.contain),
-                  ),
+                  child: truck.photoUrl != null && truck.photoUrl!.isNotEmpty
+                      ? Image.network(
+                          truck.photoUrl!,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, __, ___) => const Icon(
+                            Icons.local_shipping,
+                            size: 28,
+                            color: Colors.grey,
+                          ),
+                        )
+                      : const Icon(
+                          Icons.local_shipping,
+                          size: 28,
+                          color: Colors.grey,
+                        ),
                 ),
               ),
               const SizedBox(width: 12),
@@ -568,10 +742,12 @@ class _MapScreenState extends State<MapScreen> {
                         color: AppColors.titleDark,
                       ),
                     ),
-                    const SizedBox(height: 2),
-                    Text(truck.cuisine,
-                        style: TextStyle(
-                            fontSize: 12, color: AppColors.textGray)),
+                    if (truck.cuisine.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(truck.cuisine,
+                          style: TextStyle(
+                              fontSize: 12, color: AppColors.textGray)),
+                    ],
                     const SizedBox(height: 8),
                     Container(
                       padding: const EdgeInsets.symmetric(

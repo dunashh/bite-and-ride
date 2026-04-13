@@ -1,7 +1,9 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
 import '../theme/app_colors.dart';
+import 'location_picker_screen.dart';
 import 'welcome_screen.dart';
 import 'contact_us_screen.dart';
 
@@ -43,6 +45,8 @@ class _OwnerAccountScreenState extends State<OwnerAccountScreen> {
 
   static bool _setEquals(Set<String> a, Set<String> b) =>
       a.length == b.length && a.containsAll(b);
+
+  LatLng? _pickedLocation;
 
   final List<String> _allTruckTypes = [
     'Tacos', 'Fries', 'Pizza', 'Tea', 'Burger', 'Coffee',
@@ -98,6 +102,11 @@ class _OwnerAccountScreenState extends State<OwnerAccountScreen> {
         _origAddress   = _addressCtrl.text.trim();
         _origPhotoUrl  = _photoUrlCtrl.text.trim();
         _origSelectedTypes = Set<String>.from(_selectedTypes);
+        final lat = (data['latitude'] as num?)?.toDouble();
+        final lng = (data['longitude'] as num?)?.toDouble();
+        if (lat != null && lng != null) {
+          _pickedLocation = LatLng(lat, lng);
+        }
         _loading = false;
       });
     }
@@ -132,6 +141,10 @@ class _OwnerAccountScreenState extends State<OwnerAccountScreen> {
         'operatingAddress': _addressCtrl.text.trim(),
         'photoUrl':        _photoUrlCtrl.text.trim(),
         'truckTypes':      _selectedTypes.toList(),
+        if (_pickedLocation != null) ...{
+          'latitude':  _pickedLocation!.latitude,
+          'longitude': _pickedLocation!.longitude,
+        },
       });
 
       if (!mounted) return;
@@ -567,6 +580,8 @@ class _OwnerAccountScreenState extends State<OwnerAccountScreen> {
                           ),
                           const SizedBox(height: 14),
                           _buildField('Operating Address', _addressCtrl),
+                          const SizedBox(height: 10),
+                          _buildLocationPickerButton(),
                         ],
                       ),
                       const SizedBox(height: 14),
@@ -672,6 +687,70 @@ class _OwnerAccountScreenState extends State<OwnerAccountScreen> {
           const SizedBox(height: 16),
           ...children,
         ],
+      ),
+    );
+  }
+
+  Widget _buildLocationPickerButton() {
+    final hasLocation = _pickedLocation != null;
+    return GestureDetector(
+      onTap: () async {
+        final result = await Navigator.push<LocationPickerResult>(
+          context,
+          MaterialPageRoute(
+            builder: (_) =>
+                LocationPickerScreen(initialLocation: _pickedLocation),
+          ),
+        );
+        if (result != null && mounted) {
+          setState(() {
+            _pickedLocation = result.location;
+            _addressCtrl.text = result.address;
+          });
+        }
+      },
+      child: Container(
+        width: double.infinity,
+        padding:
+            const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        decoration: BoxDecoration(
+          color: hasLocation
+              ? AppColors.sageDark.withValues(alpha: 0.08)
+              : AppColors.white,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: hasLocation ? AppColors.sageDark : AppColors.inputBorder,
+            width: 1.2,
+          ),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              hasLocation ? Icons.location_on : Icons.add_location_alt_outlined,
+              color: hasLocation ? AppColors.sageDark : AppColors.iconGray,
+              size: 20,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                hasLocation
+                    ? 'Location set on map  •  Tap to change'
+                    : 'Pin your location on the map',
+                style: TextStyle(
+                  fontSize: 13,
+                  color: hasLocation
+                      ? AppColors.sageDark
+                      : AppColors.textGray,
+                  fontWeight: hasLocation
+                      ? FontWeight.w600
+                      : FontWeight.normal,
+                ),
+              ),
+            ),
+            Icon(Icons.chevron_right,
+                color: AppColors.iconGray, size: 18),
+          ],
+        ),
       ),
     );
   }
