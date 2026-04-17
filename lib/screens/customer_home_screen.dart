@@ -27,6 +27,7 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
   final TextEditingController _searchController = TextEditingController();
 
   List<QueryDocumentSnapshot> _allOwners = [];
+  Set<String> _ownersWithMenu = {};
   StreamSubscription? _ownersSub;
   final ScrollController _chipScrollController = ScrollController();
 
@@ -37,10 +38,13 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
   // Mini-map markers
   Set<Marker> _miniMarkers = {};
 
+  List<QueryDocumentSnapshot> get _visibleOwners =>
+      _allOwners.where((d) => _ownersWithMenu.contains(d.id)).toList();
+
   @override
   void initState() {
     super.initState();
-    _buildMiniMarkers(); // async, runs in background
+    _loadOwnersWithMenu();
     _ownersSub = FirebaseFirestore.instance
         .collection('owners')
         .snapshots()
@@ -48,6 +52,19 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
       if (mounted) setState(() => _allOwners = snap.docs);
     });
     _loadAIRecommendations();
+  }
+
+  Future<void> _loadOwnersWithMenu() async {
+    try {
+      final snap = await FirebaseFirestore.instance
+          .collectionGroup('menu')
+          .get();
+      final ids = snap.docs
+          .map((d) => d.reference.parent.parent!.id)
+          .toSet();
+      if (mounted) setState(() => _ownersWithMenu = ids);
+    } catch (_) {}
+    await _buildMiniMarkers();
   }
 
   Future<void> _loadAIRecommendations() async {
@@ -71,6 +88,7 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
 
       final markers = <Marker>{};
       for (final doc in snapshot.docs) {
+        if (!_ownersWithMenu.contains(doc.id)) continue;
         final data = doc.data();
         final lat = (data['latitude'] as num?)?.toDouble();
         final lng = (data['longitude'] as num?)?.toDouble();
@@ -268,11 +286,11 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
   // ── Search results dropdown ───────────────────────────────────────────────────
 
   List<QueryDocumentSnapshot> _getSearchResults() {
-    if (_searchQuery.isNotEmpty) return _filterBySearch(_allOwners);
+    if (_searchQuery.isNotEmpty) return _filterBySearch(_visibleOwners);
     // Chip search mode
-    if (_selectedCategory == 0) return _allOwners; // "All" chip
+    if (_selectedCategory == 0) return _visibleOwners; // "All" chip
     final cat = _categories[_selectedCategory]['label'] as String;
-    return _allOwners.where((doc) {
+    return _visibleOwners.where((doc) {
       final types = List<String>.from(
           (doc.data() as Map<String, dynamic>)['truckTypes'] as List? ?? []);
       return types.contains(cat);
@@ -596,7 +614,7 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
           Expanded(
             child: Builder(
               builder: (context) {
-                if (_allOwners.isEmpty || _aiLoading) {
+                if (_allOwners.isEmpty || _ownersWithMenu.isEmpty || _aiLoading) {
                   return const Center(
                       child: CircularProgressIndicator(color: AppColors.sageDark));
                 }
@@ -642,7 +660,7 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
                   );
                 }
 
-                final filtered = _filterRecommended(_allOwners);
+                final filtered = _filterRecommended(_visibleOwners);
 
                 if (filtered.isEmpty) {
                   return const Center(

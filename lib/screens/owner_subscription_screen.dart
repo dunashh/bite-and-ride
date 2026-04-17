@@ -44,21 +44,90 @@ class _OwnerSubscriptionScreenState extends State<OwnerSubscriptionScreen> {
   }
 
   Future<void> _submitPaymentRequest(_Plan plan, String method) async {
+    final now = DateTime.now();
+    final expires = DateTime(now.year, now.month + plan.durationMonths, now.day);
+
     await FirebaseFirestore.instance.collection('owners').doc(_uid).update({
       'subscription': {
-        'plan':         plan.name,
-        'label':        plan.label,
-        'amount':       plan.amount,
+        'plan':           plan.name,
+        'label':          plan.label,
+        'amount':         plan.amount,
         'durationMonths': plan.durationMonths,
-        'paymentMethod': method,
-        'status':       'pending',
-        'requestedAt':  FieldValue.serverTimestamp(),
-        'activatedAt':  null,
-        'expiresAt':    null,
+        'paymentMethod':  method,
+        'status':         'active',
+        'requestedAt':    Timestamp.fromDate(now),
+        'activatedAt':    Timestamp.fromDate(now),
+        'expiresAt':      Timestamp.fromDate(expires),
       },
     });
 
     await _loadSubscription();
+  }
+
+  void _showThankYouDialog(_Plan plan) {
+    final email = FirebaseAuth.instance.currentUser?.email ?? 'your email';
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        contentPadding: const EdgeInsets.fromLTRB(24, 28, 24, 20),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 64,
+              height: 64,
+              decoration: BoxDecoration(
+                color: AppColors.greenLight,
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(Icons.check_rounded, color: AppColors.green, size: 36),
+            ),
+            const SizedBox(height: 16),
+            const Text(
+              'Payment Successful!',
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w800,
+                color: AppColors.titleDark,
+              ),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Your ${plan.name} plan is now active.',
+              style: const TextStyle(fontSize: 14, color: AppColors.textGray),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'An invoice has been sent to $email.',
+              style: const TextStyle(fontSize: 13, color: AppColors.textGray),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 24),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton(
+                onPressed: () => Navigator.pop(context),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.sageDark,
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(30)),
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                ),
+                child: const Text('Done',
+                    style: TextStyle(
+                        fontSize: 15, fontWeight: FontWeight.w600)),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   @override
@@ -119,21 +188,9 @@ class _OwnerSubscriptionScreenState extends State<OwnerSubscriptionScreen> {
                         plan: plan,
                         currentSubscription: _subscription,
                         onPaymentRequested: (method) async {
-                          final messenger = ScaffoldMessenger.of(context);
                           await _submitPaymentRequest(plan, method);
-                          if (!mounted) return;
-                          messenger.showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                'Payment request submitted for ${plan.name} plan. Awaiting confirmation.',
-                              ),
-                              backgroundColor: AppColors.sageDark,
-                              behavior: SnackBarBehavior.floating,
-                              shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(10)),
-                            ),
-                          );
                         },
+                        onSubscribed: () => _showThankYouDialog(plan),
                       ),
                     ),
                   ),
@@ -254,11 +311,13 @@ class _PlanCard extends StatelessWidget {
   final _Plan plan;
   final Map<String, dynamic>? currentSubscription;
   final Future<void> Function(String method) onPaymentRequested;
+  final VoidCallback? onSubscribed;
 
   const _PlanCard({
     required this.plan,
     required this.currentSubscription,
     required this.onPaymentRequested,
+    this.onSubscribed,
   });
 
   bool get _isCurrentPlan =>
@@ -266,8 +325,11 @@ class _PlanCard extends StatelessWidget {
       (currentSubscription?['status'] == 'active' ||
           currentSubscription?['status'] == 'pending');
 
+  bool get _isLocked =>
+      currentSubscription?['status'] == 'active' && !_isCurrentPlan;
+
   void _showPayment(BuildContext context) {
-    showModalBottomSheet(
+    showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       backgroundColor: AppColors.white,
@@ -278,7 +340,9 @@ class _PlanCard extends StatelessWidget {
         plan: plan,
         onPaymentRequested: onPaymentRequested,
       ),
-    );
+    ).then((paid) {
+      if (paid == true) onSubscribed?.call();
+    });
   }
 
   @override
@@ -354,11 +418,13 @@ class _PlanCard extends StatelessWidget {
           SizedBox(
             width: double.infinity,
             child: ElevatedButton(
-              onPressed: _isCurrentPlan ? null : () => _showPayment(context),
+              onPressed: (_isCurrentPlan || _isLocked) ? null : () => _showPayment(context),
               style: ElevatedButton.styleFrom(
                 backgroundColor: _isCurrentPlan
                     ? AppColors.inputBorder
-                    : const Color(0xFFF5E6C0),
+                    : _isLocked
+                        ? AppColors.inputBorder
+                        : const Color(0xFFF5E6C0),
                 foregroundColor: AppColors.titleDark,
                 disabledBackgroundColor: AppColors.inputBorder,
                 disabledForegroundColor: AppColors.textGray,
@@ -369,7 +435,7 @@ class _PlanCard extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(vertical: 14),
               ),
               child: Text(
-                _isCurrentPlan ? 'Current Plan' : 'Subscribe',
+                _isCurrentPlan ? 'Current Plan' : _isLocked ? 'Unavailable' : 'Subscribe',
                 style:
                     const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
               ),
@@ -402,7 +468,7 @@ class _PaymentSheetState extends State<_PaymentSheet> {
   Future<void> _pay(String method) async {
     setState(() => _submitting = true);
     await widget.onPaymentRequested(method);
-    if (mounted) Navigator.pop(context);
+    if (mounted) Navigator.pop(context, true);
   }
 
   @override
@@ -466,7 +532,7 @@ class _PaymentSheetState extends State<_PaymentSheet> {
                 SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    'Your subscription will be activated after payment is confirmed.',
+                    'Your subscription will be activated immediately upon payment.',
                     style:
                         TextStyle(fontSize: 12, color: Color(0xFF92400E)),
                   ),

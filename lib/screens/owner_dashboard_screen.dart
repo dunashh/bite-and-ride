@@ -100,7 +100,7 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
     final exp = sub['expiresAt'];
     if (exp is Timestamp) {
       final d = exp.toDate();
-      return 'Expires ${d.day}/${d.month}/${d.year}';
+      return '${sub['plan']} · Expires ${d.day}/${d.month}/${d.year}';
     }
     return sub['label'] ?? '';
   }
@@ -192,7 +192,7 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
                             MaterialPageRoute(
                               builder: (_) => const OwnerSubscriptionScreen(),
                             ),
-                          ),
+                          ).then((_) => _loadData()),
                           child: _StatusCard(
                             icon: Icons.credit_card_outlined,
                             title: 'Subscription',
@@ -274,6 +274,34 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
                           label: 'Reviews', value: '$_reviewCount', icon: Icons.star),
                     ],
                   ),
+
+                  if (_menuItemCount == 0) ...[
+                    const SizedBox(height: 16),
+                    Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFF8E1),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                            color: const Color(0xFFF59E0B).withValues(alpha: 0.5)),
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Icon(Icons.visibility_off_outlined,
+                              color: Color(0xFFF59E0B), size: 20),
+                          const SizedBox(width: 10),
+                          const Expanded(
+                            child: Text(
+                              'Your food truck is not visible to customers because you have no menu items. Add menu items to make your truck available.',
+                              style: TextStyle(
+                                  fontSize: 13, color: Color(0xFF92400E)),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),

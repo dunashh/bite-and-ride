@@ -62,6 +62,7 @@ class _CustomerReviewsScreenState extends State<CustomerReviewsScreen> {
             .collection('reviews')
             .add({
           'ownerId': widget.ownerId,
+          'truckName': widget.truckName,
           'customerId': _uid,
           'customerName': name,
           'rating': _reviewRating,
