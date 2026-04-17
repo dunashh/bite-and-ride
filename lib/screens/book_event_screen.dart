@@ -1,7 +1,9 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
 import '../theme/app_colors.dart';
+import 'location_picker_screen.dart';
 
 class BookEventScreen extends StatefulWidget {
   final String restaurantName;
@@ -19,50 +21,77 @@ class BookEventScreen extends StatefulWidget {
 
 class _BookEventScreenState extends State<BookEventScreen> {
   final TextEditingController _dateController = TextEditingController();
-  final TextEditingController _timeController =
-      TextEditingController(text: '6:00pm - 9:00pm');
-  final TextEditingController _eventTypeController =
-      TextEditingController(text: 'Birthday party');
-  final TextEditingController _locationController = TextEditingController();
+  final TextEditingController _eventTypeController = TextEditingController();
   final TextEditingController _notesController = TextEditingController();
+  LatLng? _pickedLocation;
+  String _pickedAddress = '';
+  TimeOfDay? _startTime;
+  TimeOfDay? _endTime;
   int _guestCount = 10;
   bool _isSubmitting = false;
+  bool _submitted = false;
+  Set<String> _bookedDates = {};
 
   static const Color _orange = Color(0xFFE87B3A);
 
   @override
+  void initState() {
+    super.initState();
+    _loadBookedDates();
+  }
+
+  Future<void> _loadBookedDates() async {
+    final snap = await FirebaseFirestore.instance
+        .collection('bookings')
+        .where('ownerId', isEqualTo: widget.ownerId)
+        .where('status', isEqualTo: 'accepted')
+        .get();
+    if (mounted) {
+      setState(() {
+        _bookedDates = snap.docs
+            .map((d) => d.data()['date'] as String? ?? '')
+            .where((d) => d.isNotEmpty)
+            .toSet();
+      });
+    }
+  }
+
+  @override
   void dispose() {
     _dateController.dispose();
-    _timeController.dispose();
     _eventTypeController.dispose();
-    _locationController.dispose();
     _notesController.dispose();
     super.dispose();
   }
 
+  String _formatTime(TimeOfDay t) {
+    final hour = t.hourOfPeriod == 0 ? 12 : t.hourOfPeriod;
+    final minute = t.minute.toString().padLeft(2, '0');
+    final period = t.period == DayPeriod.am ? 'AM' : 'PM';
+    return '$hour:$minute $period';
+  }
+
+  double get _durationHours {
+    if (_startTime == null || _endTime == null) return 0;
+    int start = _startTime!.hour * 60 + _startTime!.minute;
+    int end = _endTime!.hour * 60 + _endTime!.minute;
+    if (end <= start) end += 24 * 60; // handles overnight e.g. 10pm - 2am
+    return (end - start) / 60.0;
+  }
+
+  int get _estimatedPrice => (_guestCount * 25 * _durationHours).round();
+
+  bool get _timeValid => _startTime != null && _endTime != null && _durationHours >= 2;
+
   Future<void> _submitBooking() async {
-    if (_dateController.text.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: const Text('Please select an event date.'),
-          backgroundColor: Colors.redAccent,
-          behavior: SnackBarBehavior.floating,
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-        ),
-      );
-      return;
-    }
-    if (_locationController.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: const Text('Please enter an event location.'),
-          backgroundColor: Colors.redAccent,
-          behavior: SnackBarBehavior.floating,
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-        ),
-      );
+    setState(() => _submitted = true);
+
+    if (_dateController.text.isEmpty ||
+        _startTime == null ||
+        _endTime == null ||
+        !_timeValid ||
+        _eventTypeController.text.trim().isEmpty ||
+        _pickedAddress.isEmpty) {
       return;
     }
 
@@ -70,19 +99,33 @@ class _BookEventScreenState extends State<BookEventScreen> {
 
     try {
       final user = FirebaseAuth.instance.currentUser!;
-      final clientName =
-          user.displayName?.isNotEmpty == true ? user.displayName! : user.email ?? 'Customer';
+      final clientDoc = await FirebaseFirestore.instance
+          .collection('customers')
+          .doc(user.uid)
+          .get();
+      final clientName = clientDoc.data()?['name'] ?? user.email ?? 'Customer';
+      final clientPhone = clientDoc.data()?['phone'] ?? '';
+
+      final ownerDoc = await FirebaseFirestore.instance
+          .collection('owners')
+          .doc(widget.ownerId)
+          .get();
+      final truckPhotoUrl = ownerDoc.data()?['photoUrl'] ?? '';
 
       await FirebaseFirestore.instance.collection('bookings').add({
         'ownerId': widget.ownerId,
         'customerId': user.uid,
         'clientName': clientName,
+        'clientPhone': clientPhone,
         'truckName': widget.restaurantName,
+        'truckPhotoUrl': truckPhotoUrl,
         'eventName': _eventTypeController.text.trim(),
         'date': _dateController.text,
-        'time': _timeController.text.trim(),
-        'location': _locationController.text.trim(),
+        'time': '${_formatTime(_startTime!)} - ${_formatTime(_endTime!)}',
+        'location': _pickedAddress,
         'guestCount': _guestCount,
+        'durationHours': _durationHours,
+        'estimatedPrice': _estimatedPrice,
         'notes': _notesController.text.trim(),
         'status': 'pending',
         'createdAt': FieldValue.serverTimestamp(),
@@ -124,7 +167,7 @@ class _BookEventScreenState extends State<BookEventScreen> {
       body: SafeArea(
         child: Column(
           children: [
-            // Back button row
+            // Back button
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
               child: Align(
@@ -184,13 +227,17 @@ class _BookEventScreenState extends State<BookEventScreen> {
                               context: context,
                               initialDate: DateTime.now(),
                               firstDate: DateTime.now(),
-                              lastDate: DateTime.now()
-                                  .add(const Duration(days: 365)),
+                              lastDate:
+                                  DateTime.now().add(const Duration(days: 365)),
+                              selectableDayPredicate: (day) {
+                                final dateStr =
+                                    '${day.year}/${day.month.toString().padLeft(2, '0')}/${day.day.toString().padLeft(2, '0')}';
+                                return !_bookedDates.contains(dateStr);
+                              },
                               builder: (ctx, child) => Theme(
                                 data: Theme.of(ctx).copyWith(
                                   colorScheme: ColorScheme.light(
-                                    primary: AppColors.sageDark,
-                                  ),
+                                      primary: AppColors.sageDark),
                                 ),
                                 child: child!,
                               ),
@@ -205,24 +252,84 @@ class _BookEventScreenState extends State<BookEventScreen> {
                           child: AbsorbPointer(
                             child: TextField(
                               controller: _dateController,
-                              decoration:
-                                  _fieldDecoration(hint: 'yyyy/mm/dd'),
+                              decoration: _fieldDecoration(hint: 'yyyy/mm/dd'),
                             ),
                           ),
                         ),
                         icon: Icons.calendar_month_outlined,
                       ),
+                      if (_submitted && _dateController.text.isEmpty)
+                        _errorText('Please select an event date.'),
                       const SizedBox(height: 14),
 
                       // Event Time
                       _buildLabel('Event Time:'),
-                      _buildFieldRow(
-                        child: TextField(
-                          controller: _timeController,
-                          decoration:
-                              _fieldDecoration(hint: '6:00pm - 9:00pm'),
-                        ),
+                      const Text('Minimum 2 hours',
+                          style: TextStyle(
+                              fontSize: 11, color: AppColors.textGray)),
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _timePicker(
+                              label: 'Start Time',
+                              time: _startTime,
+                              onTap: () async {
+                                final picked = await showTimePicker(
+                                  context: context,
+                                  initialTime: const TimeOfDay(hour: 18, minute: 0),
+                                  builder: (ctx, child) => Theme(
+                                    data: Theme.of(ctx).copyWith(
+                                      colorScheme: ColorScheme.light(
+                                          primary: AppColors.sageDark),
+                                    ),
+                                    child: child!,
+                                  ),
+                                );
+                                if (picked != null) {
+                                  setState(() => _startTime = picked);
+                                }
+                              },
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: _timePicker(
+                              label: 'End Time',
+                              time: _endTime,
+                              onTap: () async {
+                                final picked = await showTimePicker(
+                                  context: context,
+                                  initialTime: const TimeOfDay(hour: 21, minute: 0),
+                                  builder: (ctx, child) => Theme(
+                                    data: Theme.of(ctx).copyWith(
+                                      colorScheme: ColorScheme.light(
+                                          primary: AppColors.sageDark),
+                                    ),
+                                    child: child!,
+                                  ),
+                                );
+                                if (picked != null) {
+                                  setState(() => _endTime = picked);
+                                }
+                              },
+                            ),
+                          ),
+                        ],
                       ),
+                      if (_submitted && (_startTime == null || _endTime == null))
+                        _errorText('Please select start and end time.'),
+                      if (_submitted && _startTime != null && _endTime != null && !_timeValid)
+                        _errorText('Event must be at least 2 hours.'),
+                      if (_startTime != null && _endTime != null && _timeValid)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Text(
+                            'Duration: ${_durationHours % 1 == 0 ? _durationHours.toInt() : _durationHours.toStringAsFixed(1)} hours',
+                            style: TextStyle(
+                                fontSize: 11, color: AppColors.sageDark),
+                          ),
+                        ),
                       const SizedBox(height: 14),
 
                       // Event Type
@@ -235,10 +342,16 @@ class _BookEventScreenState extends State<BookEventScreen> {
                         ),
                         icon: Icons.celebration_outlined,
                       ),
+                      if (_submitted && _eventTypeController.text.trim().isEmpty)
+                        _errorText('Please enter the event type.'),
                       const SizedBox(height: 14),
 
                       // Guest Count
                       _buildLabel('Guest Count:'),
+                      const Text('Minimum 10 guests',
+                          style: TextStyle(
+                              fontSize: 11, color: AppColors.textGray)),
+                      const SizedBox(height: 6),
                       _buildFieldRow(
                         child: Container(
                           decoration: _boxDecoration(),
@@ -250,9 +363,8 @@ class _BookEventScreenState extends State<BookEventScreen> {
                                 child: Text(
                                   '$_guestCount',
                                   style: TextStyle(
-                                    fontSize: 14,
-                                    color: AppColors.titleDark,
-                                  ),
+                                      fontSize: 14,
+                                      color: AppColors.titleDark),
                                 ),
                               ),
                               Column(
@@ -266,7 +378,7 @@ class _BookEventScreenState extends State<BookEventScreen> {
                                   ),
                                   GestureDetector(
                                     onTap: () => setState(() {
-                                      if (_guestCount > 1) _guestCount--;
+                                      if (_guestCount > 10) _guestCount--;
                                     }),
                                     child: Icon(Icons.arrow_drop_down,
                                         color: _orange, size: 22),
@@ -282,18 +394,81 @@ class _BookEventScreenState extends State<BookEventScreen> {
 
                       // Event Location
                       _buildLabel('Event Location:'),
-                      _buildFieldRow(
-                        child: TextField(
-                          controller: _locationController,
-                          decoration: _fieldDecoration(
-                              hint: 'Enter event location'),
+                      GestureDetector(
+                        onTap: () async {
+                          final result =
+                              await Navigator.push<LocationPickerResult>(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => LocationPickerScreen(
+                                  initialLocation: _pickedLocation),
+                            ),
+                          );
+                          if (result != null && mounted) {
+                            setState(() {
+                              _pickedLocation = result.location;
+                              _pickedAddress = result.address;
+                            });
+                          }
+                        },
+                        child: Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 14, vertical: 12),
+                          decoration: BoxDecoration(
+                            color: _pickedAddress.isNotEmpty
+                                ? AppColors.sageDark.withValues(alpha: 0.08)
+                                : AppColors.white,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: _submitted && _pickedAddress.isEmpty
+                                  ? Colors.redAccent
+                                  : _pickedAddress.isNotEmpty
+                                      ? AppColors.sageDark
+                                      : AppColors.inputBorder,
+                              width: 1.2,
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                _pickedAddress.isNotEmpty
+                                    ? Icons.location_on
+                                    : Icons.add_location_alt_outlined,
+                                color: _pickedAddress.isNotEmpty
+                                    ? AppColors.sageDark
+                                    : AppColors.iconGray,
+                                size: 20,
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  _pickedAddress.isNotEmpty
+                                      ? _pickedAddress
+                                      : 'Pin event location on map',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    color: _pickedAddress.isNotEmpty
+                                        ? AppColors.sageDark
+                                        : AppColors.textGray,
+                                    fontWeight: _pickedAddress.isNotEmpty
+                                        ? FontWeight.w600
+                                        : FontWeight.normal,
+                                  ),
+                                ),
+                              ),
+                              Icon(Icons.chevron_right,
+                                  color: AppColors.iconGray, size: 18),
+                            ],
+                          ),
                         ),
-                        icon: Icons.location_on_outlined,
                       ),
+                      if (_submitted && _pickedAddress.isEmpty)
+                        _errorText('Please pin the event location.'),
                       const SizedBox(height: 14),
 
-                      // Additional Notes
-                      _buildLabel('Additional Notes:'),
+                      // Additional Notes (optional)
+                      _buildLabel('Additional Notes: (optional)'),
                       Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -306,9 +481,8 @@ class _BookEventScreenState extends State<BookEventScreen> {
                                 decoration: InputDecoration(
                                   hintText: '...',
                                   hintStyle: TextStyle(
-                                    color: AppColors.placeholder,
-                                    fontSize: 14,
-                                  ),
+                                      color: AppColors.placeholder,
+                                      fontSize: 14),
                                   border: InputBorder.none,
                                   contentPadding: const EdgeInsets.all(14),
                                 ),
@@ -323,6 +497,48 @@ class _BookEventScreenState extends State<BookEventScreen> {
                           ),
                         ],
                       ),
+                      const SizedBox(height: 16),
+
+                      // Estimated Price
+                      if (_timeValid && _guestCount >= 10)
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(
+                            color: AppColors.sageDark.withValues(alpha: 0.08),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                                color: AppColors.sageDark.withValues(alpha: 0.3)),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Estimated Price',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.titleDark,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                'SAR $_estimatedPrice',
+                                style: TextStyle(
+                                  fontSize: 22,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppColors.sageDark,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                '$_guestCount guests × ${_durationHours % 1 == 0 ? _durationHours.toInt() : _durationHours.toStringAsFixed(1)} hrs × SAR 25/guest',
+                                style: TextStyle(
+                                    fontSize: 11, color: AppColors.textGray),
+                              ),
+                            ],
+                          ),
+                        ),
                     ],
                   ),
                 ),
@@ -373,6 +589,54 @@ class _BookEventScreenState extends State<BookEventScreen> {
           ],
         ),
       ),
+    );
+  }
+
+  Widget _timePicker({
+    required String label,
+    required TimeOfDay? time,
+    required VoidCallback onTap,
+  }) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        decoration: BoxDecoration(
+          color: time != null
+              ? AppColors.sageDark.withValues(alpha: 0.08)
+              : AppColors.white,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: time != null ? AppColors.sageDark : AppColors.inputBorder,
+            width: 1.2,
+          ),
+        ),
+        child: Row(
+          children: [
+            Icon(Icons.access_time,
+                size: 16,
+                color: time != null ? AppColors.sageDark : AppColors.iconGray),
+            const SizedBox(width: 8),
+            Text(
+              time != null ? _formatTime(time) : label,
+              style: TextStyle(
+                fontSize: 13,
+                color: time != null ? AppColors.sageDark : AppColors.textGray,
+                fontWeight:
+                    time != null ? FontWeight.w600 : FontWeight.normal,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _errorText(String message) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Text(message,
+          style: const TextStyle(color: Colors.redAccent, fontSize: 12)),
     );
   }
 

@@ -4,7 +4,6 @@ import 'dart:ui' as ui;
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:flutter_polyline_points/flutter_polyline_points.dart';
@@ -45,7 +44,6 @@ class MapScreen extends StatefulWidget {
 }
 
 class _MapScreenState extends State<MapScreen> {
-  static const LatLng _defaultLocation = LatLng(24.7136, 46.6753);
   LatLng _userLocation = const LatLng(24.7136, 46.6753);
 
   GoogleMapController? _mapController;
@@ -713,7 +711,7 @@ class _MapScreenState extends State<MapScreen> {
                       ? Image.network(
                           truck.photoUrl!,
                           fit: BoxFit.cover,
-                          errorBuilder: (_, __, ___) => const Icon(
+                          errorBuilder: (_, _, _) => const Icon(
                             Icons.local_shipping,
                             size: 28,
                             color: Colors.grey,

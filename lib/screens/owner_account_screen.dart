@@ -433,11 +433,6 @@ class _OwnerAccountScreenState extends State<OwnerAccountScreen> {
             backgroundColor: AppColors.background,
             elevation: 0,
             automaticallyImplyLeading: false,
-            leading: IconButton(
-              icon: const Icon(Icons.arrow_back_ios_new_rounded,
-                  color: AppColors.titleDark, size: 20),
-              onPressed: _handleBack,
-            ),
             title: const Text(
               'My Account',
               style: TextStyle(

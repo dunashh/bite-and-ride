@@ -116,14 +116,20 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
         backgroundColor: AppColors.background,
         elevation: 0,
         automaticallyImplyLeading: false,
-        titleSpacing: 20,
-        title: const Text(
-          'Bite & Ride',
-          style: TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.bold,
-            color: AppColors.titleDark,
-          ),
+        titleSpacing: 16,
+        title: Row(
+          children: [
+            Image.asset('assets/images/logo.png', width: 42, height: 42),
+            const SizedBox(width: 10),
+            const Text(
+              'Bite & Ride',
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.bold,
+                color: AppColors.titleDark,
+              ),
+            ),
+          ],
         ),
         actions: [
           IconButton(

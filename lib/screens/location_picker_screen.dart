@@ -88,7 +88,6 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body) as Map<String, dynamic>;
         final addr = data['address'] as Map<String, dynamic>?;
-        final nameDetails = data['namedetails'] as Map<String, dynamic>?;
 
         if (addr != null) {
           final suburb = addr['suburb'] as String? ??

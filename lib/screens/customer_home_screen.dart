@@ -101,9 +101,7 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
       final name = (data['foodTruckName'] as String? ?? '').toLowerCase();
       final types = List<String>.from(data['truckTypes'] as List? ?? []);
       final address = (data['operatingAddress'] as String? ?? '').toLowerCase();
-      return name.contains(query) ||
-          types.any((t) => t.toLowerCase().contains(query)) ||
-          address.contains(query);
+      return name.startsWith(query);
     }).toList();
   }
 
@@ -123,7 +121,7 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
         index: _bottomNavIndex,
         children: [
           _buildHomeBody(),
-          const SizedBox.shrink(), // Account is a pushed route
+          const AccountScreen(),
           const SafeArea(child: BookingHistoryContent()),
         ],
       ),
@@ -270,6 +268,15 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
         children: [
           // App logo
           Image.asset('assets/images/logo.png', width: 42, height: 42),
+          const SizedBox(width: 10),
+          Text(
+            'Bite & Ride',
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w800,
+              color: AppColors.titleDark,
+            ),
+          ),
           const Spacer(),
           // Notifications bell
           GestureDetector(
@@ -349,6 +356,7 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
     return Scrollbar(
       controller: _chipScrollController,
       thumbVisibility: true,
+      thickness: 3,
       child: SingleChildScrollView(
       controller: _chipScrollController,
       scrollDirection: Axis.horizontal,
@@ -418,19 +426,6 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Decorative handle
-          Center(
-            child: Container(
-              margin: const EdgeInsets.only(top: 10),
-              width: 40,
-              height: 4,
-              decoration: BoxDecoration(
-                color: AppColors.divider,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-          ),
-
           Expanded(
             child: Builder(
               builder: (context) {
@@ -564,11 +559,7 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
             icon: Icons.person_outline,
             label: 'Account',
             selected: _bottomNavIndex == 1,
-            onTap: () => Navigator.push(
-              context,
-              MaterialPageRoute(
-                  builder: (_) => const AccountScreen()),
-            ),
+            onTap: () => setState(() => _bottomNavIndex = 1),
           ),
           _NavItem(
             icon: Icons.calendar_month_outlined,

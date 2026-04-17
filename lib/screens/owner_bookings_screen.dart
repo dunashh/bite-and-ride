@@ -28,127 +28,445 @@ class _OwnerBookingsScreenState extends State<OwnerBookingsScreen>
     super.dispose();
   }
 
-  Stream<QuerySnapshot> _bookingsStream(String status) {
-    return FirebaseFirestore.instance
-        .collection('bookings')
-        .where('ownerId', isEqualTo: _uid)
-        .where('status', isEqualTo: status)
-        .snapshots();
-  }
+  Stream<QuerySnapshot> get _allBookingsStream => FirebaseFirestore.instance
+      .collection('bookings')
+      .where('ownerId', isEqualTo: _uid)
+      .snapshots();
 
-  Future<void> _updateStatus(String docId, String status) async {
-    await FirebaseFirestore.instance
-        .collection('bookings')
-        .doc(docId)
-        .update({'status': status});
-  }
-
-  void _showReminderDialog(Map<String, dynamic> data) {
+  void _showActionDialog(String docId, String action) {
     final noteCtrl = TextEditingController();
+    final isAccept = action == 'accepted';
+
     showDialog(
       context: context,
-      builder: (ctx) => Dialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Set Reminder',
-                style: TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.titleDark,
-                ),
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Text(
+          isAccept ? 'Accept Booking' : 'Decline Booking',
+          style: TextStyle(
+            fontWeight: FontWeight.w700,
+            color: isAccept ? AppColors.green : Colors.redAccent,
+          ),
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              isAccept
+                  ? 'You can add an optional note for the customer.'
+                  : 'You can add an optional reason for declining.',
+              style: const TextStyle(fontSize: 13, color: AppColors.textGray),
+            ),
+            const SizedBox(height: 12),
+            Container(
+              decoration: BoxDecoration(
+                color: AppColors.background,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: AppColors.inputBorder),
               ),
-              const SizedBox(height: 6),
-              Text(
-                data['eventName'] ?? '',
-                style: const TextStyle(fontSize: 14, color: AppColors.textGray),
-              ),
-              const SizedBox(height: 16),
-              _infoRow(Icons.calendar_today_outlined, 'Date',
-                  data['date'] ?? ''),
-              const SizedBox(height: 10),
-              _infoRow(
-                  Icons.access_time_outlined, 'Time', data['time'] ?? ''),
-              const SizedBox(height: 12),
-              TextField(
+              child: TextField(
                 controller: noteCtrl,
                 maxLines: 3,
-                style: const TextStyle(
-                    fontSize: 14, color: AppColors.titleDark),
-                decoration: InputDecoration(
-                  hintText: 'Add a note...',
-                  hintStyle: const TextStyle(
-                      color: AppColors.placeholder, fontSize: 14),
-                  filled: true,
-                  fillColor: AppColors.background,
-                  contentPadding: const EdgeInsets.all(12),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    borderSide:
-                        const BorderSide(color: AppColors.inputBorder),
-                  ),
-                  enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    borderSide:
-                        const BorderSide(color: AppColors.inputBorder),
-                  ),
-                  focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    borderSide: const BorderSide(
-                        color: AppColors.sageDark, width: 1.5),
-                  ),
+                style: const TextStyle(fontSize: 14, color: AppColors.titleDark),
+                decoration: const InputDecoration(
+                  hintText: 'Optional note...',
+                  hintStyle: TextStyle(color: AppColors.placeholder, fontSize: 14),
+                  border: InputBorder.none,
+                  contentPadding: EdgeInsets.all(12),
                 ),
               ),
-              const SizedBox(height: 20),
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton(
-                  onPressed: () {
-                    Navigator.pop(ctx);
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                          content: Text('Reminder set successfully!')),
-                    );
-                  },
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.sageDark,
-                    foregroundColor: AppColors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12)),
-                  ),
-                  child: const Text('Set Reminder',
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel',
+                style: TextStyle(color: AppColors.textGray)),
+          ),
+          TextButton(
+            onPressed: () async {
+              Navigator.pop(ctx);
+              await FirebaseFirestore.instance
+                  .collection('bookings')
+                  .doc(docId)
+                  .update({
+                'status': action,
+                if (isAccept) 'paymentStatus': 'awaiting_payment',
+                if (noteCtrl.text.trim().isNotEmpty)
+                  'ownerNote': noteCtrl.text.trim(),
+              });
+            },
+            child: Text(
+              isAccept ? 'Accept' : 'Decline',
+              style: TextStyle(
+                color: isAccept ? AppColors.green : Colors.redAccent,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showReminderDialog(BuildContext context, String docId, Map<String, dynamic> data) {
+    final noteCtrl = TextEditingController();
+    String reminderDate = '';
+    TimeOfDay? reminderTime;
+    bool submitted = false;
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => Dialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Title
+                Row(
+                  children: [
+                    const Text(
+                      'Reminder',
                       style: TextStyle(
-                          fontWeight: FontWeight.bold, fontSize: 15)),
+                        fontSize: 22,
+                        fontWeight: FontWeight.w800,
+                        color: Color(0xFFE8B83A),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    const Icon(Icons.notifications_outlined,
+                        color: Color(0xFFE8B83A), size: 24),
+                  ],
                 ),
-              ),
-            ],
+                const SizedBox(height: 16),
+
+                // Date
+                const Text('Date:',
+                    style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.titleDark)),
+                const SizedBox(height: 6),
+                GestureDetector(
+                  onTap: () async {
+                    final picked = await showDatePicker(
+                      context: ctx,
+                      initialDate: DateTime.now(),
+                      firstDate: DateTime.now(),
+                      lastDate: DateTime.now().add(const Duration(days: 365)),
+                      builder: (c, child) => Theme(
+                        data: Theme.of(c).copyWith(
+                          colorScheme: const ColorScheme.light(
+                              primary: Color(0xFFE8B83A)),
+                        ),
+                        child: child!,
+                      ),
+                    );
+                    if (picked != null) {
+                      setDialogState(() {
+                        reminderDate =
+                            '${picked.year}/${picked.month.toString().padLeft(2, '0')}/${picked.day.toString().padLeft(2, '0')}';
+                      });
+                    }
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 14, vertical: 13),
+                    decoration: BoxDecoration(
+                      border: Border.all(
+                        color: submitted && reminderDate.isEmpty
+                            ? Colors.redAccent
+                            : AppColors.inputBorder,
+                      ),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.calendar_month_outlined,
+                            size: 16, color: AppColors.iconGray),
+                        const SizedBox(width: 8),
+                        Text(
+                          reminderDate.isEmpty ? 'yyyy/mm/dd' : reminderDate,
+                          style: TextStyle(
+                            fontSize: 14,
+                            color: reminderDate.isEmpty
+                                ? AppColors.placeholder
+                                : AppColors.titleDark,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+
+                // Time
+                const Text('Time:',
+                    style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.titleDark)),
+                const SizedBox(height: 6),
+                GestureDetector(
+                  onTap: () async {
+                    final picked = await showTimePicker(
+                      context: ctx,
+                      initialTime: TimeOfDay.now(),
+                      builder: (c, child) => Theme(
+                        data: Theme.of(c).copyWith(
+                          colorScheme: const ColorScheme.light(
+                              primary: Color(0xFFE8B83A)),
+                        ),
+                        child: child!,
+                      ),
+                    );
+                    if (picked != null) {
+                      setDialogState(() => reminderTime = picked);
+                    }
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 14, vertical: 13),
+                    decoration: BoxDecoration(
+                      border: Border.all(
+                        color: submitted && reminderTime == null
+                            ? Colors.redAccent
+                            : AppColors.inputBorder,
+                      ),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.access_time_outlined,
+                            size: 16, color: AppColors.iconGray),
+                        const SizedBox(width: 8),
+                        Text(
+                          reminderTime == null
+                              ? ''
+                              : reminderTime!.format(ctx),
+                          style: TextStyle(
+                            fontSize: 14,
+                            color: reminderTime == null
+                                ? AppColors.placeholder
+                                : AppColors.titleDark,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+
+                // Note
+                const Text('Note:',
+                    style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.titleDark)),
+                const SizedBox(height: 6),
+                Container(
+                  height: 90,
+                  decoration: BoxDecoration(
+                    border: Border.all(
+                      color: submitted && noteCtrl.text.trim().isEmpty
+                          ? Colors.redAccent
+                          : AppColors.inputBorder,
+                    ),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: noteCtrl,
+                          maxLines: null,
+                          style: const TextStyle(
+                              fontSize: 14, color: AppColors.titleDark),
+                          decoration: const InputDecoration(
+                            border: InputBorder.none,
+                            contentPadding: EdgeInsets.all(12),
+                          ),
+                        ),
+                      ),
+                      const Padding(
+                        padding: EdgeInsets.all(8),
+                        child: Icon(Icons.edit_note_outlined,
+                            color: AppColors.iconGray, size: 20),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 20),
+
+                // Buttons
+                Row(
+                  children: [
+                    Expanded(
+                      child: GestureDetector(
+                        onTap: () => Navigator.pop(ctx),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(vertical: 13),
+                          decoration: BoxDecoration(
+                            color: AppColors.textGray,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: const Center(
+                            child: Text('Cancel',
+                                style: TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w600,
+                                    fontSize: 15)),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: GestureDetector(
+                        onTap: () async {
+                          if (reminderDate.isEmpty ||
+                              reminderTime == null ||
+                              noteCtrl.text.trim().isEmpty) {
+                            setDialogState(() => submitted = true);
+                            return;
+                          }
+                          Navigator.pop(ctx);
+                          await FirebaseFirestore.instance
+                              .collection('bookings')
+                              .doc(docId)
+                              .update({
+                            'reminder': {
+                              'date': reminderDate,
+                              'time': reminderTime?.format(context) ?? '',
+                              'note': noteCtrl.text.trim(),
+                            }
+                          });
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: const Text('Reminder set!'),
+                                backgroundColor: AppColors.sageDark,
+                                behavior: SnackBarBehavior.floating,
+                                shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(10)),
+                              ),
+                            );
+                          }
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(vertical: 13),
+                          decoration: BoxDecoration(
+                            color: AppColors.green,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: const Center(
+                            child: Text('Save',
+                                style: TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w600,
+                                    fontSize: 15)),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
       ),
     );
   }
 
-  Widget _infoRow(IconData icon, String label, String value) {
-    return Row(
-      children: [
-        Icon(icon, size: 18, color: AppColors.sageDark),
-        const SizedBox(width: 8),
-        Text(label,
-            style: const TextStyle(fontSize: 13, color: AppColors.textGray)),
-        const SizedBox(width: 6),
-        Text(value,
-            style: const TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: AppColors.titleDark,
-            )),
-      ],
+  void _showCancelDialog(String docId) {
+    final reasonCtrl = TextEditingController();
+    bool hasError = false;
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: const Text('Cancel Booking',
+              style: TextStyle(
+                  fontWeight: FontWeight.w700, color: Colors.redAccent)),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Please provide a reason for cancellation.',
+                  style:
+                      TextStyle(fontSize: 13, color: AppColors.textGray)),
+              const SizedBox(height: 12),
+              Container(
+                decoration: BoxDecoration(
+                  color: AppColors.background,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: hasError ? Colors.redAccent : AppColors.inputBorder,
+                  ),
+                ),
+                child: TextField(
+                  controller: reasonCtrl,
+                  maxLines: 3,
+                  style: const TextStyle(
+                      fontSize: 14, color: AppColors.titleDark),
+                  decoration: const InputDecoration(
+                    hintText: 'Reason for cancellation...',
+                    hintStyle: TextStyle(
+                        color: AppColors.placeholder, fontSize: 14),
+                    border: InputBorder.none,
+                    contentPadding: EdgeInsets.all(12),
+                  ),
+                ),
+              ),
+              if (hasError)
+                const Padding(
+                  padding: EdgeInsets.only(top: 4),
+                  child: Text('Please write a reason.',
+                      style: TextStyle(
+                          color: Colors.redAccent, fontSize: 12)),
+                ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Back',
+                  style: TextStyle(color: AppColors.textGray)),
+            ),
+            TextButton(
+              onPressed: () async {
+                if (reasonCtrl.text.trim().isEmpty) {
+                  setDialogState(() => hasError = true);
+                  return;
+                }
+                Navigator.pop(ctx);
+                await FirebaseFirestore.instance
+                    .collection('bookings')
+                    .doc(docId)
+                    .update({
+                  'status': 'cancelled',
+                  'ownerNote': reasonCtrl.text.trim(),
+                });
+              },
+              child: const Text('Confirm Cancel',
+                  style: TextStyle(
+                      color: Colors.redAccent,
+                      fontWeight: FontWeight.w700)),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -160,12 +478,10 @@ class _OwnerBookingsScreenState extends State<OwnerBookingsScreen>
           Icon(Icons.calendar_today_outlined,
               size: 64, color: AppColors.inputBorder),
           const SizedBox(height: 16),
-          Text(
-            message,
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-                fontSize: 15, color: AppColors.textGray, height: 1.5),
-          ),
+          Text(message,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                  fontSize: 15, color: AppColors.textGray, height: 1.5)),
         ],
       ),
     );
@@ -182,10 +498,9 @@ class _OwnerBookingsScreenState extends State<OwnerBookingsScreen>
         title: const Text(
           'Bookings',
           style: TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.w700,
-            color: AppColors.titleDark,
-          ),
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+              color: AppColors.titleDark),
         ),
         bottom: TabBar(
           controller: _tabController,
@@ -196,100 +511,91 @@ class _OwnerBookingsScreenState extends State<OwnerBookingsScreen>
               const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
           tabs: const [
             Tab(text: 'Manage Bookings'),
-            Tab(text: 'New Bookings'),
+            Tab(text: 'View Bookings'),
           ],
         ),
       ),
-      body: TabBarView(
-        controller: _tabController,
-        children: [
-          // ── Manage Bookings (accepted) ─────────────────────────────
-          StreamBuilder<QuerySnapshot>(
-            stream: _bookingsStream('accepted'),
-            builder: (context, snap) {
-              if (snap.connectionState == ConnectionState.waiting) {
-                return const Center(
-                    child: CircularProgressIndicator(
-                        color: AppColors.sageDark));
-              }
-              final docs = snap.data?.docs ?? [];
-              if (docs.isEmpty) {
-                return _emptyState(
-                    'No accepted bookings yet.\nBookings from customers will appear here.');
-              }
-              return ListView.separated(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-                itemCount: docs.length,
-                separatorBuilder: (context, index) =>
-                    const SizedBox(height: 10),
-                itemBuilder: (_, i) {
-                  final data =
-                      docs[i].data() as Map<String, dynamic>;
-                  return _BookingCard(
-                    data: data,
-                    actions: [
-                      _BookingActionButton(
-                        label: 'Set Reminder',
-                        color: AppColors.sageDark,
-                        onTap: () => _showReminderDialog(data),
-                      ),
-                      _BookingActionButton(
-                        label: 'Decline',
-                        color: Colors.red,
-                        onTap: () =>
-                            _updateStatus(docs[i].id, 'declined'),
-                      ),
-                    ],
-                  );
-                },
-              );
-            },
-          ),
+      body: StreamBuilder<QuerySnapshot>(
+        stream: _allBookingsStream,
+        builder: (context, snap) {
+          if (snap.connectionState == ConnectionState.waiting) {
+            return const Center(
+                child: CircularProgressIndicator(color: AppColors.sageDark));
+          }
 
-          // ── New Bookings (pending) ─────────────────────────────────
-          StreamBuilder<QuerySnapshot>(
-            stream: _bookingsStream('pending'),
-            builder: (context, snap) {
-              if (snap.connectionState == ConnectionState.waiting) {
-                return const Center(
-                    child: CircularProgressIndicator(
-                        color: AppColors.sageDark));
-              }
-              final docs = snap.data?.docs ?? [];
-              if (docs.isEmpty) {
-                return _emptyState(
-                    'No new booking requests yet.\nWhen customers book your truck, requests will appear here.');
-              }
-              return ListView.separated(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-                itemCount: docs.length,
-                separatorBuilder: (context, index) =>
-                    const SizedBox(height: 10),
-                itemBuilder: (_, i) {
-                  final data =
-                      docs[i].data() as Map<String, dynamic>;
-                  return _BookingCard(
-                    data: data,
-                    actions: [
-                      _BookingActionButton(
-                        label: 'Accept',
-                        color: AppColors.green,
-                        onTap: () =>
-                            _updateStatus(docs[i].id, 'accepted'),
-                      ),
-                      _BookingActionButton(
-                        label: 'Decline',
-                        color: Colors.red,
-                        onTap: () =>
-                            _updateStatus(docs[i].id, 'declined'),
-                      ),
-                    ],
-                  );
-                },
-              );
-            },
-          ),
-        ],
+          final allDocs = snap.data?.docs ?? [];
+          allDocs.sort((a, b) {
+            final aTime = (a.data() as Map)['createdAt'] as Timestamp?;
+            final bTime = (b.data() as Map)['createdAt'] as Timestamp?;
+            if (aTime == null || bTime == null) return 0;
+            return bTime.compareTo(aTime);
+          });
+
+          final pending = allDocs
+              .where((d) => (d.data() as Map)['status'] == 'pending')
+              .toList();
+          final others = allDocs
+              .where((d) => (d.data() as Map)['status'] != 'pending')
+              .toList();
+
+          return TabBarView(
+            controller: _tabController,
+            children: [
+              // ── Manage Bookings (pending) ──────────────────────────
+              pending.isEmpty
+                  ? _emptyState(
+                      'No pending bookings.\nNew requests from customers will appear here.')
+                  : ListView.separated(
+                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+                      itemCount: pending.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 12),
+                      itemBuilder: (_, i) {
+                        final doc = pending[i];
+                        final data = doc.data() as Map<String, dynamic>;
+                        return _BookingCard(
+                          docId: doc.id,
+                          data: data,
+                          onAccept: () =>
+                              _showActionDialog(doc.id, 'accepted'),
+                          onDecline: () =>
+                              _showActionDialog(doc.id, 'declined'),
+                          onReminder: null,
+                          onCancel: null,
+                        );
+                      },
+                    ),
+
+              // ── View Bookings (accepted / declined) ────────────────
+              others.isEmpty
+                  ? _emptyState(
+                      'No bookings yet.\nAccepted and declined bookings will appear here.')
+                  : ListView.separated(
+                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+                      itemCount: others.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 12),
+                      itemBuilder: (_, i) {
+                        final doc = others[i];
+                        final data = doc.data() as Map<String, dynamic>;
+                        final isPaid = data['paymentStatus'] == 'paid';
+                        final isAwaitingPayment =
+                            data['paymentStatus'] == 'awaiting_payment';
+                        return _BookingCard(
+                          docId: doc.id,
+                          data: data,
+                          onAccept: null,
+                          onDecline: null,
+                          onReminder: isPaid
+                              ? () => _showReminderDialog(context, doc.id, data)
+                              : null,
+                          onCancel: isAwaitingPayment
+                              ? () => _showCancelDialog(doc.id)
+                              : null,
+                        );
+                      },
+                    ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -298,14 +604,41 @@ class _OwnerBookingsScreenState extends State<OwnerBookingsScreen>
 // ── Booking Card ──────────────────────────────────────────────────────────────
 
 class _BookingCard extends StatelessWidget {
+  final String docId;
   final Map<String, dynamic> data;
-  final List<Widget> actions;
+  final VoidCallback? onAccept;
+  final VoidCallback? onDecline;
+  final VoidCallback? onReminder;
+  final VoidCallback? onCancel;
 
-  const _BookingCard({required this.data, required this.actions});
+  const _BookingCard({
+    required this.docId,
+    required this.data,
+    required this.onAccept,
+    required this.onDecline,
+    required this.onReminder,
+    required this.onCancel,
+  });
 
   @override
   Widget build(BuildContext context) {
     final status = data['status'] as String? ?? 'pending';
+    final paymentStatus = data['paymentStatus'] as String?;
+    final clientName = data['clientName'] as String? ?? 'Customer';
+    final clientPhone = data['clientPhone'] as String? ?? '';
+    final eventName = data['eventName'] as String? ?? '';
+    final date = data['date'] as String? ?? '';
+    final time = data['time'] as String? ?? '';
+    final location = data['location'] as String? ?? '';
+    final guestCount = data['guestCount'] as int? ?? 0;
+    final notes = data['notes'] as String? ?? '';
+    final ownerNote = data['ownerNote'] as String? ?? '';
+    final estimatedPrice = data['estimatedPrice'] as int?;
+
+    final initials = clientName.trim().isNotEmpty
+        ? clientName.trim().split(' ').map((e) => e[0]).take(2).join().toUpperCase()
+        : '?';
+
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -322,85 +655,255 @@ class _BookingCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // ── Customer avatar + name + event type + status ──────────
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
+              CircleAvatar(
+                radius: 22,
+                backgroundColor:
+                    AppColors.sageDark.withValues(alpha: 0.15),
+                child: Text(initials,
+                    style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.sageDark)),
+              ),
+              const SizedBox(width: 10),
               Expanded(
-                child: Text(
-                  data['eventName'] ?? '',
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.titleDark,
-                  ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      clientName.isNotEmpty
+                          ? clientName[0].toUpperCase() + clientName.substring(1)
+                          : clientName,
+                      style: const TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.titleDark),
+                    ),
+                  ],
                 ),
               ),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                    horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  color: status == 'accepted'
-                      ? AppColors.greenLight
-                      : AppColors.blueLight,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Text(
-                  status[0].toUpperCase() + status.substring(1),
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: status == 'accepted'
-                        ? AppColors.green
-                        : AppColors.blue,
-                  ),
-                ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  _StatusBadge(status: status),
+                  if (status == 'accepted' && paymentStatus != null) ...[
+                    const SizedBox(height: 4),
+                    _PaymentBadge(paymentStatus: paymentStatus),
+                  ],
+                ],
               ),
             ],
           ),
-          const SizedBox(height: 8),
-          _row(Icons.person_outline, data['clientName'] ?? ''),
-          const SizedBox(height: 4),
-          _row(Icons.calendar_today_outlined,
-              '${data['date'] ?? ''} at ${data['time'] ?? ''}'),
-          const SizedBox(height: 4),
-          _row(Icons.location_on_outlined, data['location'] ?? ''),
-          const SizedBox(height: 14),
-          Row(
-            children: actions
-                .map((a) => Padding(
-                      padding: const EdgeInsets.only(right: 10),
-                      child: a,
-                    ))
-                .toList(),
-          ),
+          const SizedBox(height: 10),
+          Divider(color: AppColors.divider, height: 1),
+          const SizedBox(height: 10),
+
+          // ── Details ───────────────────────────────────────────────
+          if (eventName.isNotEmpty || onReminder != null) ...[
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                if (eventName.isNotEmpty)
+                  Text(eventName,
+                      style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.titleDark)),
+                if (onReminder != null)
+                  GestureDetector(
+                    onTap: onReminder,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFF8E1),
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(color: const Color(0xFFE8B83A)),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.notifications_outlined,
+                              size: 14, color: Color(0xFFE8B83A)),
+                          SizedBox(width: 4),
+                          Text('Set Reminder',
+                              style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: Color(0xFFE8B83A))),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 6),
+          ],
+          _infoRow(Icons.calendar_today_outlined, '$date  •  $time'),
+          const SizedBox(height: 5),
+          _infoRow(Icons.location_on_outlined, location),
+          const SizedBox(height: 5),
+          _infoRow(Icons.group_outlined, '$guestCount Guests'),
+          if (clientPhone.isNotEmpty) ...[
+            const SizedBox(height: 5),
+            _infoRow(Icons.phone_outlined, clientPhone),
+          ],
+          if (estimatedPrice != null) ...[
+            const SizedBox(height: 5),
+            _infoRow(Icons.payments_outlined, 'SAR $estimatedPrice (estimated)'),
+          ],
+          if (notes.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            const Text('Customer Note:',
+                style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.titleDark)),
+            const SizedBox(height: 2),
+            Text(notes,
+                style: const TextStyle(
+                    fontSize: 12, color: AppColors.textGray, height: 1.4)),
+          ],
+          if (ownerNote.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            const Text('Your Note:',
+                style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.titleDark)),
+            const SizedBox(height: 2),
+            Text(ownerNote,
+                style: const TextStyle(
+                    fontSize: 12, color: AppColors.textGray, height: 1.4)),
+          ],
+
+          // ── Accept / Decline / Cancel actions ─────────────────────
+          if (onAccept != null || onDecline != null || onCancel != null) ...[
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                if (onAccept != null)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 10),
+                    child: _ActionButton(
+                        label: 'Accept',
+                        color: AppColors.green,
+                        onTap: onAccept!),
+                  ),
+                if (onDecline != null)
+                  _ActionButton(
+                      label: 'Decline',
+                      color: Colors.redAccent,
+                      onTap: onDecline!),
+                if (onCancel != null)
+                  _ActionButton(
+                      label: 'Cancel Booking',
+                      color: const Color(0xFFE87B9A),
+                      onTap: onCancel!),
+              ],
+            ),
+          ],
         ],
       ),
     );
   }
 
-  Widget _row(IconData icon, String text) {
+  Widget _infoRow(IconData icon, String text) {
     return Row(
       children: [
-        Icon(icon, size: 15, color: AppColors.iconGray),
+        Icon(icon, size: 14, color: AppColors.iconGray),
         const SizedBox(width: 6),
         Expanded(
           child: Text(text,
-              style: const TextStyle(
-                  fontSize: 13, color: AppColors.textGray)),
+              style:
+                  const TextStyle(fontSize: 13, color: AppColors.textGray)),
         ),
       ],
     );
   }
 }
 
+// ── Status badge ──────────────────────────────────────────────────────────────
+
+class _StatusBadge extends StatelessWidget {
+  final String status;
+  const _StatusBadge({required this.status});
+
+  @override
+  Widget build(BuildContext context) {
+    Color bg;
+    Color fg;
+    String label;
+
+    switch (status) {
+      case 'accepted':
+        bg = const Color(0xFFE6F4EC);
+        fg = const Color(0xFF2E7D4F);
+        label = 'Accepted';
+        break;
+      case 'declined':
+        bg = const Color(0xFFFFEBEE);
+        fg = Colors.redAccent;
+        label = 'Declined';
+        break;
+      default:
+        bg = const Color(0xFFFFF8E1);
+        fg = const Color(0xFFE87B3A);
+        label = 'Pending';
+    }
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration:
+          BoxDecoration(color: bg, borderRadius: BorderRadius.circular(10)),
+      child: Text(label,
+          style: TextStyle(
+              fontSize: 11, fontWeight: FontWeight.w600, color: fg)),
+    );
+  }
+}
+
+// ── Payment badge ─────────────────────────────────────────────────────────────
+
+class _PaymentBadge extends StatelessWidget {
+  final String paymentStatus;
+  const _PaymentBadge({required this.paymentStatus});
+
+  @override
+  Widget build(BuildContext context) {
+    final isPaid = paymentStatus == 'paid';
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: isPaid
+            ? const Color(0xFFE6F4EC)
+            : const Color(0xFFFFF8E1),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Text(
+        isPaid ? 'Paid' : 'Awaiting Payment',
+        style: TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w600,
+          color: isPaid ? const Color(0xFF2E7D4F) : const Color(0xFFE87B3A),
+        ),
+      ),
+    );
+  }
+}
+
 // ── Action button ─────────────────────────────────────────────────────────────
 
-class _BookingActionButton extends StatelessWidget {
+class _ActionButton extends StatelessWidget {
   final String label;
   final Color color;
   final VoidCallback onTap;
 
-  const _BookingActionButton({
+  const _ActionButton({
     required this.label,
     required this.color,
     required this.onTap,
@@ -411,19 +914,14 @@ class _BookingActionButton extends StatelessWidget {
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        decoration: BoxDecoration(
-          color: color,
-          borderRadius: BorderRadius.circular(20),
-        ),
-        child: Text(
-          label,
-          style: const TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w600,
-            color: Colors.white,
-          ),
-        ),
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+        decoration:
+            BoxDecoration(color: color, borderRadius: BorderRadius.circular(20)),
+        child: Text(label,
+            style: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: Colors.white)),
       ),
     );
   }

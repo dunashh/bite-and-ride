@@ -316,41 +316,6 @@ class _AccountScreenState extends State<AccountScreen> {
     );
   }
 
-  Future<void> _handleBack() async {
-    if (!_hasUnsavedChanges) {
-      Navigator.pop(context);
-      return;
-    }
-    final navigator = Navigator.of(context);
-    final discard = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape:
-            RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Text('Unsaved Changes',
-            style: TextStyle(
-                fontWeight: FontWeight.w700, color: AppColors.titleDark)),
-        content: const Text(
-            'You have unsaved changes. Are you sure you want to discard them?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text('Cancel',
-                style: TextStyle(color: AppColors.sageDark)),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Discard',
-                style: TextStyle(color: Colors.redAccent)),
-          ),
-        ],
-      ),
-    );
-    if (discard ?? false) {
-      navigator.pop();
-    }
-  }
-
   Future<void> _logOut() async {
     await FirebaseAuth.instance.signOut();
     if (!mounted) return;
@@ -393,23 +358,14 @@ class _AccountScreenState extends State<AccountScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return PopScope(
-      canPop: false,
-      onPopInvokedWithResult: (didPop, _) async {
-        if (didPop) return;
-        _handleBack();
-      },
-      child: Stack(
+    return Stack(
       children: [
         Scaffold(
           backgroundColor: AppColors.background,
           appBar: AppBar(
             backgroundColor: AppColors.background,
             elevation: 0,
-            leading: IconButton(
-              icon: Icon(Icons.arrow_back, color: AppColors.titleDark),
-              onPressed: _handleBack,
-            ),
+            automaticallyImplyLeading: false,
             title: Text(
               'My Account',
               style: TextStyle(
@@ -528,7 +484,6 @@ class _AccountScreenState extends State<AccountScreen> {
             ),
           ),
       ],
-      ),
     );
   }
 
