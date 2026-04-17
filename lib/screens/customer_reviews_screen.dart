@@ -45,6 +45,7 @@ class _CustomerReviewsScreenState extends State<CustomerReviewsScreen> {
     setState(() => _submitting = true);
     try {
       if (_isEditing && _editingDocId != null) {
+        // Edit: only update the review content — links stay the same
         await FirebaseFirestore.instance
             .collection('reviews')
             .doc(_editingDocId)
@@ -54,9 +55,12 @@ class _CustomerReviewsScreenState extends State<CustomerReviewsScreen> {
             .collection('customers')
             .doc(_uid)
             .get();
-        final name =
-            (customerDoc.data()?['name'] as String?) ?? 'Customer';
-        await FirebaseFirestore.instance.collection('reviews').add({
+        final name = (customerDoc.data()?['name'] as String?) ?? 'Customer';
+
+        // Create the review document
+        final reviewRef = await FirebaseFirestore.instance
+            .collection('reviews')
+            .add({
           'ownerId': widget.ownerId,
           'customerId': _uid,
           'customerName': name,
@@ -64,6 +68,18 @@ class _CustomerReviewsScreenState extends State<CustomerReviewsScreen> {
           'comment': text,
           'createdAt': FieldValue.serverTimestamp(),
         });
+
+        // Link review ID into both customer and owner documents
+        await Future.wait([
+          FirebaseFirestore.instance
+              .collection('customers')
+              .doc(_uid)
+              .update({'reviewIds': FieldValue.arrayUnion([reviewRef.id])}),
+          FirebaseFirestore.instance
+              .collection('owners')
+              .doc(widget.ownerId)
+              .update({'reviewIds': FieldValue.arrayUnion([reviewRef.id])}),
+        ]);
       }
       setState(() {
         _showWriteReview = false;
@@ -114,10 +130,25 @@ class _CustomerReviewsScreenState extends State<CustomerReviewsScreen> {
       ),
     );
     if (confirm == true) {
-      await FirebaseFirestore.instance
+      // Fetch ownerId before deleting so we can clean up both documents
+      final reviewDoc = await FirebaseFirestore.instance
           .collection('reviews')
           .doc(docId)
-          .delete();
+          .get();
+      final ownerId =
+          (reviewDoc.data()?['ownerId'] as String?) ?? widget.ownerId;
+
+      await Future.wait([
+        FirebaseFirestore.instance.collection('reviews').doc(docId).delete(),
+        FirebaseFirestore.instance
+            .collection('customers')
+            .doc(_uid)
+            .update({'reviewIds': FieldValue.arrayRemove([docId])}),
+        FirebaseFirestore.instance
+            .collection('owners')
+            .doc(ownerId)
+            .update({'reviewIds': FieldValue.arrayRemove([docId])}),
+      ]);
     }
   }
 

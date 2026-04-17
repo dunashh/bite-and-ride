@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import '../theme/app_colors.dart';
 import 'contact_us_screen.dart';
+import 'customer_reviews_screen.dart';
 import 'location_picker_screen.dart';
 import 'welcome_screen.dart';
 
@@ -18,6 +19,8 @@ class _AccountScreenState extends State<AccountScreen> {
   bool _showSignOutDialog = false;
   bool _isLoading = true;
   bool _isSaving  = false;
+
+  List<Map<String, dynamic>> _myReviews = [];
 
   final _nameController    = TextEditingController();
   final _emailController   = TextEditingController();
@@ -57,26 +60,65 @@ class _AccountScreenState extends State<AccountScreen> {
     if (user == null) return;
 
     try {
-      final doc = await FirebaseFirestore.instance
-          .collection('customers')
-          .doc(user.uid)
-          .get();
+      // Load profile + reviews in parallel
+      final results = await Future.wait([
+        FirebaseFirestore.instance.collection('customers').doc(user.uid).get(),
+        FirebaseFirestore.instance
+            .collection('reviews')
+            .where('customerId', isEqualTo: user.uid)
+            .get(),
+      ]);
 
       if (!mounted) return;
 
-      final data = doc.data() ?? {};
+      final doc = results[0] as DocumentSnapshot;
+      final reviewsSnap = results[1] as QuerySnapshot;
+
+      final data = (doc as DocumentSnapshot<Map<String, dynamic>>).data() ?? {};
       _nameController.text    = data['name']    ?? '';
       _emailController.text   = data['email']   ?? user.email ?? '';
       _phoneController.text   = data['phone']   ?? '';
       _addressController.text = data['address'] ?? '';
 
-      // Store originals for change detection
       _origName    = _nameController.text.trim();
       _origPhone   = _phoneController.text.trim();
       _origAddress = _addressController.text.trim();
       final lat = (data['latitude'] as num?)?.toDouble();
       final lng = (data['longitude'] as num?)?.toDouble();
       if (lat != null && lng != null) _pickedLocation = LatLng(lat, lng);
+
+      // For each review, fetch the truck name
+      final reviews = <Map<String, dynamic>>[];
+      for (final rev in reviewsSnap.docs) {
+        final revData = rev.data() as Map<String, dynamic>;
+        final ownerId = revData['ownerId'] as String? ?? '';
+        String truckName = 'Food Truck';
+        String truckPhotoUrl = '';
+        if (ownerId.isNotEmpty) {
+          final ownerDoc = await FirebaseFirestore.instance
+              .collection('owners')
+              .doc(ownerId)
+              .get();
+          truckName = ownerDoc.data()?['foodTruckName'] as String? ?? 'Food Truck';
+          truckPhotoUrl = ownerDoc.data()?['photoUrl'] as String? ?? '';
+        }
+        reviews.add({
+          ...revData,
+          'docId': rev.id,
+          'truckName': truckName,
+          'truckPhotoUrl': truckPhotoUrl,
+        });
+      }
+
+      // Sort newest first
+      reviews.sort((a, b) {
+        final aTs = a['createdAt'];
+        final bTs = b['createdAt'];
+        if (aTs == null || bTs == null) return 0;
+        return (bTs as Timestamp).compareTo(aTs as Timestamp);
+      });
+
+      if (mounted) setState(() => _myReviews = reviews);
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -431,7 +473,11 @@ class _AccountScreenState extends State<AccountScreen> {
                           _buildPasswordField(),
                         ],
                       ),
-                      const SizedBox(height: 28),
+                      const SizedBox(height: 14),
+
+                      // ── My Reviews ────────────────────────────────
+                      _buildMyReviewsCard(),
+                      const SizedBox(height: 14),
 
                       // ── Save Changes ──────────────────────────────
                       _ActionButton(
@@ -542,6 +588,170 @@ class _AccountScreenState extends State<AccountScreen> {
             Icon(Icons.chevron_right, color: AppColors.iconGray, size: 18),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildMyReviewsCard() {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: AppColors.white,
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.06),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Text(
+                'My Reviews',
+                style: TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.titleDark,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(
+                  color: AppColors.sageDark.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  '${_myReviews.length}',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.sageDark,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          if (_myReviews.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 12),
+              child: Text(
+                'You haven\'t written any reviews yet.\nTap on a truck\'s rating to leave one!',
+                style: TextStyle(
+                  fontSize: 13,
+                  color: AppColors.textGray,
+                  height: 1.5,
+                ),
+              ),
+            )
+          else
+            ...(_myReviews.map((rev) {
+              final truckName = rev['truckName'] as String;
+              final truckPhotoUrl = rev['truckPhotoUrl'] as String;
+              final ownerId = rev['ownerId'] as String? ?? '';
+              final rating = (rev['rating'] as num?)?.toInt() ?? 0;
+              final comment = rev['comment'] as String? ?? '';
+              final ts = rev['createdAt'];
+              String dateStr = '';
+              if (ts is Timestamp) {
+                final d = ts.toDate();
+                dateStr = '${d.day}/${d.month}/${d.year}';
+              }
+
+              return GestureDetector(
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => CustomerReviewsScreen(
+                      ownerId: ownerId,
+                      truckName: truckName,
+                      truckPhotoUrl: truckPhotoUrl,
+                    ),
+                  ),
+                ).then((_) => _loadCustomerData()),
+                child: Container(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: AppColors.background,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: AppColors.sageDark.withValues(alpha: 0.15),
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          ClipOval(
+                            child: SizedBox(
+                              width: 36,
+                              height: 36,
+                              child: truckPhotoUrl.isNotEmpty
+                                  ? Image.network(truckPhotoUrl,
+                                      fit: BoxFit.cover,
+                                      errorBuilder: (_, _, _) =>
+                                          _TruckAvatar())
+                                  : _TruckAvatar(),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              truckName,
+                              style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.titleDark,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          Text(
+                            dateStr,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: AppColors.textGray,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Row(
+                        children: List.generate(5, (i) => Icon(
+                          i < rating ? Icons.star : Icons.star_outline,
+                          size: 14,
+                          color: const Color(0xFFF5C518),
+                        )),
+                      ),
+                      if (comment.isNotEmpty) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          comment,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: AppColors.textGray,
+                            height: 1.4,
+                          ),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              );
+            })),
+        ],
       ),
     );
   }
@@ -676,6 +886,19 @@ class _AccountScreenState extends State<AccountScreen> {
           ],
         ),
       ],
+    );
+  }
+}
+
+// ── Truck avatar placeholder ──────────────────────────────────────────────────
+
+class _TruckAvatar extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      color: AppColors.sageDark.withValues(alpha: 0.15),
+      child: const Icon(Icons.storefront_outlined,
+          color: AppColors.sageDark, size: 20),
     );
   }
 }
