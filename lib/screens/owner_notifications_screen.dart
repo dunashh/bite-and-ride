@@ -1,35 +1,54 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import '../theme/app_colors.dart';
 
-class OwnerNotificationsScreen extends StatelessWidget {
+class OwnerNotificationsScreen extends StatefulWidget {
   const OwnerNotificationsScreen({super.key});
 
-  static const List<_NotifData> _items = [
-    _NotifData(
-      category: 'System Update',
-      icon: Icons.campaign_outlined,
-      title: 'Scheduled Maintenance Notice',
-      body:
-          'Our services will undergo essential maintenance on December 20th, from 2 AM to 4 AM UTC.',
-      time: 'Just now',
-    ),
-    _NotifData(
-      category: 'Booking Request',
-      icon: Icons.event_note_outlined,
-      title: 'New Booking Request',
-      body:
-          'You have received a new booking request from Lina Yousef for a wedding reception on Dec 22.',
-      time: '1hr ago',
-    ),
-    _NotifData(
-      category: 'Upcoming Event',
-      icon: Icons.celebration_outlined,
-      title: 'Riyadh Food Festival 2025',
-      body:
-          'Join the Riyadh Food Festival at King Abdullah Park this weekend! Register your truck now.',
-      time: '1 Day ago',
-    ),
-  ];
+  @override
+  State<OwnerNotificationsScreen> createState() =>
+      _OwnerNotificationsScreenState();
+}
+
+class _OwnerNotificationsScreenState
+    extends State<OwnerNotificationsScreen> {
+  String? get _uid => FirebaseAuth.instance.currentUser?.uid;
+
+  CollectionReference? get _col => _uid == null
+      ? null
+      : FirebaseFirestore.instance
+          .collection('owner_notifications')
+          .doc(_uid)
+          .collection('items');
+
+  @override
+  void initState() {
+    super.initState();
+    _markAllRead();
+  }
+
+  Future<void> _markAllRead() async {
+    final col = _col;
+    if (col == null) return;
+    final snap =
+        await col.where('isRead', isEqualTo: false).get();
+    for (final doc in snap.docs) {
+      doc.reference.update({'isRead': true});
+    }
+  }
+
+  String _formatTime(dynamic ts) {
+    if (ts is! Timestamp) return '';
+    final d   = ts.toDate();
+    final now = DateTime.now();
+    final diff = now.difference(d);
+    if (diff.inMinutes < 1)  return 'Just now';
+    if (diff.inMinutes < 60) return '${diff.inMinutes}m ago';
+    if (diff.inHours   < 24) return '${diff.inHours}hr ago';
+    if (diff.inDays    < 7)  return '${diff.inDays}d ago';
+    return '${d.day}/${d.month}/${d.year}';
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -52,30 +71,139 @@ class OwnerNotificationsScreen extends StatelessWidget {
           ),
         ),
       ),
-      body: ListView.separated(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-        itemCount: _items.length,
-        separatorBuilder: (_, _) => const SizedBox(height: 12),
-        itemBuilder: (_, i) => _NotifCard(data: _items[i]),
-      ),
+      body: _col == null
+          ? const Center(child: Text('Not logged in'))
+          : StreamBuilder<QuerySnapshot>(
+              stream: _col!.snapshots(),
+              builder: (context, snap) {
+                if (snap.connectionState == ConnectionState.waiting) {
+                  return const Center(
+                      child: CircularProgressIndicator(
+                          color: AppColors.sageDark));
+                }
+                if (snap.hasError) {
+                  return Center(child: Text('Error: ${snap.error}'));
+                }
+
+                final docs = List.of(snap.data?.docs ?? [])
+                  ..sort((a, b) {
+                    final at = (a.data() as Map)['issuedAt'];
+                    final bt = (b.data() as Map)['issuedAt'];
+                    if (at is Timestamp && bt is Timestamp) {
+                      return bt.compareTo(at);
+                    }
+                    return 0;
+                  });
+
+                // combine firestore + static items
+                final staticItems = _staticItems;
+
+                if (docs.isEmpty && staticItems.isEmpty) {
+                  return const Center(
+                    child: Text('No notifications yet.',
+                        style: TextStyle(color: AppColors.textGray)),
+                  );
+                }
+
+                return ListView(
+                  padding:
+                      const EdgeInsets.fromLTRB(16, 12, 16, 24),
+                  children: [
+                    // Firestore notifications (violations etc.)
+                    ...docs.map((doc) {
+                      final d = doc.data() as Map<String, dynamic>;
+                      final isViolation = d['type'] == 'violation';
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: _NotifCard(
+                          category: d['category'] ?? 'Notice',
+                          icon: isViolation
+                              ? Icons.gavel_rounded
+                              : Icons.notifications_outlined,
+                          title: d['title'] ?? '',
+                          body: d['body'] ?? '',
+                          time: _formatTime(d['issuedAt']),
+                          isViolation: isViolation,
+                        ),
+                      );
+                    }),
+
+                    // Static system notifications
+                    ...staticItems.map((item) => Padding(
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: _NotifCard(
+                            category: item.category,
+                            icon: item.icon,
+                            title: item.title,
+                            body: item.body,
+                            time: item.time,
+                            isViolation: false,
+                          ),
+                        )),
+                  ],
+                );
+              },
+            ),
     );
   }
+
+  static final List<_StaticNotif> _staticItems = [
+    _StaticNotif(
+      category: 'System Update',
+      icon: Icons.campaign_outlined,
+      title: 'Scheduled Maintenance Notice',
+      body: 'Our services will undergo essential maintenance on December 20th, from 2 AM to 4 AM UTC.',
+      time: '1 Day ago',
+    ),
+    _StaticNotif(
+      category: 'Booking Request',
+      icon: Icons.event_note_outlined,
+      title: 'New Booking Request',
+      body: 'You have received a new booking request from Lina Yousef for a wedding reception on Dec 22.',
+      time: '2 Days ago',
+    ),
+    _StaticNotif(
+      category: 'Upcoming Event',
+      icon: Icons.celebration_outlined,
+      title: 'Riyadh Food Festival 2025',
+      body: 'Join the Riyadh Food Festival at King Abdullah Park this weekend! Register your truck now.',
+      time: '3 Days ago',
+    ),
+  ];
 }
 
 // ── Notification card ─────────────────────────────────────────────────────────
 
 class _NotifCard extends StatelessWidget {
-  final _NotifData data;
+  final String category, title, body, time;
+  final IconData icon;
+  final bool isViolation;
 
-  const _NotifCard({required this.data});
+  const _NotifCard({
+    required this.category,
+    required this.icon,
+    required this.title,
+    required this.body,
+    required this.time,
+    required this.isViolation,
+  });
 
   @override
   Widget build(BuildContext context) {
+    final accentColor =
+        isViolation ? const Color(0xFFF5A320) : AppColors.sageDark;
+    final bgColor =
+        isViolation ? const Color(0xFFFFF8E1) : AppColors.white;
+
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: AppColors.white,
+        color: bgColor,
         borderRadius: BorderRadius.circular(14),
+        border: isViolation
+            ? Border.all(
+                color: const Color(0xFFF5A320).withValues(alpha: 0.4))
+            : null,
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.05),
@@ -89,21 +217,21 @@ class _NotifCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              Icon(data.icon, color: AppColors.sageDark, size: 18),
+              Icon(icon, color: accentColor, size: 18),
               const SizedBox(width: 6),
               Text(
-                data.category,
-                style: const TextStyle(
+                category,
+                style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
-                  color: AppColors.sageDark,
+                  color: accentColor,
                 ),
               ),
             ],
           ),
           const SizedBox(height: 8),
           Text(
-            data.title,
+            title,
             style: const TextStyle(
               fontSize: 16,
               fontWeight: FontWeight.w700,
@@ -112,7 +240,7 @@ class _NotifCard extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           Text(
-            data.body,
+            body,
             style: const TextStyle(
               fontSize: 13,
               color: AppColors.textGray,
@@ -123,7 +251,7 @@ class _NotifCard extends StatelessWidget {
           Align(
             alignment: Alignment.centerRight,
             child: Text(
-              data.time,
+              time,
               style: const TextStyle(
                   fontSize: 12, color: AppColors.iconGray),
             ),
@@ -134,16 +262,12 @@ class _NotifCard extends StatelessWidget {
   }
 }
 
-// ── Data model ────────────────────────────────────────────────────────────────
+// ── Static notification model ─────────────────────────────────────────────────
 
-class _NotifData {
-  final String category;
+class _StaticNotif {
+  final String category, title, body, time;
   final IconData icon;
-  final String title;
-  final String body;
-  final String time;
-
-  const _NotifData({
+  const _StaticNotif({
     required this.category,
     required this.icon,
     required this.title,

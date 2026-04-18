@@ -1,15 +1,6 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import '../theme/app_colors.dart';
-
-class _Plan {
-  String id, name, price, period;
-  _Plan({
-    required this.id,
-    required this.name,
-    required this.price,
-    required this.period,
-  });
-}
 
 class AdminSubscriptionsTab extends StatefulWidget {
   const AdminSubscriptionsTab({super.key});
@@ -20,13 +11,10 @@ class AdminSubscriptionsTab extends StatefulWidget {
 }
 
 class _AdminSubscriptionsTabState extends State<AdminSubscriptionsTab> {
-  final List<_Plan> _plans = [
-    _Plan(id: '1', name: 'Basic Plan',  price: '89',  period: 'every 3 month'),
-    _Plan(id: '2', name: 'Pro Plan',    price: '139', period: 'every 6 month'),
-    _Plan(id: '3', name: 'Elite Plan',  price: '239', period: 'per year'),
-  ];
+  final _col = FirebaseFirestore.instance.collection('subscription_plans');
 
   String? _modal;
+  String? _editingId;
   final _nameCtrl  = TextEditingController();
   final _priceCtrl = TextEditingController();
   String _period = 'every 3 month';
@@ -36,6 +24,25 @@ class _AdminSubscriptionsTabState extends State<AdminSubscriptionsTab> {
     'every 6 month',
     'per year',
   ];
+
+  @override
+  void initState() {
+    super.initState();
+    _seedIfEmpty();
+  }
+
+  Future<void> _seedIfEmpty() async {
+    final snap = await _col.limit(1).get();
+    if (snap.docs.isNotEmpty) return;
+    final defaults = [
+      {'name': 'Basic Plan',  'price': '89',  'period': 'every 3 month', 'order': 1},
+      {'name': 'Pro Plan',    'price': '139', 'period': 'every 6 month', 'order': 2},
+      {'name': 'Elite Plan',  'price': '239', 'period': 'per year',      'order': 3},
+    ];
+    for (final d in defaults) {
+      await _col.add(d);
+    }
+  }
 
   @override
   void dispose() {
@@ -48,53 +55,53 @@ class _AdminSubscriptionsTabState extends State<AdminSubscriptionsTab> {
     _nameCtrl.clear();
     _priceCtrl.clear();
     _period = _periods[0];
+    _editingId = null;
     setState(() => _modal = 'add');
   }
 
-  void _openEdit(_Plan plan) {
-    _nameCtrl.text  = plan.name;
-    _priceCtrl.text = plan.price;
-    _period = plan.period;
-    setState(() => _modal = plan.id);
+  void _openEdit(QueryDocumentSnapshot doc) {
+    final data = doc.data() as Map<String, dynamic>;
+    _nameCtrl.text  = data['name'] ?? '';
+    _priceCtrl.text = data['price'] ?? '';
+    _period = data['period'] ?? _periods[0];
+    _editingId = doc.id;
+    setState(() => _modal = 'edit');
   }
 
-  void _save() {
+  Future<void> _save() async {
     final name  = _nameCtrl.text.trim();
     final price = _priceCtrl.text.trim();
     if (name.isEmpty || price.isEmpty) return;
-    setState(() {
-      if (_modal == 'add') {
-        _plans.add(_Plan(
-          id: DateTime.now().millisecondsSinceEpoch.toString(),
-          name: name,
-          price: price,
-          period: _period,
-        ));
-      } else {
-        final idx = _plans.indexWhere((p) => p.id == _modal);
-        if (idx != -1) {
-          _plans[idx].name   = name;
-          _plans[idx].price  = price;
-          _plans[idx].period = _period;
-        }
-      }
-      _modal = null;
-    });
+
+    if (_editingId == null) {
+      final snap = await _col.get();
+      await _col.add({
+        'name':  name,
+        'price': price,
+        'period': _period,
+        'order': snap.docs.length + 1,
+      });
+    } else {
+      await _col.doc(_editingId).update({
+        'name':  name,
+        'price': price,
+        'period': _period,
+      });
+    }
+    setState(() => _modal = null);
   }
 
-  void _delete(String id) {
-    setState(() => _plans.removeWhere((p) => p.id == id));
+  Future<void> _delete(String id) async {
+    await _col.doc(id).delete();
   }
 
   InputDecoration _fieldDeco(String hint) {
     return InputDecoration(
       hintText: hint,
-      hintStyle: const TextStyle(
-          color: AppColors.placeholder, fontSize: 14),
+      hintStyle: const TextStyle(color: AppColors.placeholder, fontSize: 14),
       filled: true,
       fillColor: const Color(0xFFF5F5F5),
-      contentPadding:
-          const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
         borderSide: BorderSide.none,
@@ -105,8 +112,7 @@ class _AdminSubscriptionsTabState extends State<AdminSubscriptionsTab> {
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(
-            color: AppColors.adminOrange, width: 1.5),
+        borderSide: const BorderSide(color: AppColors.adminOrange, width: 1.5),
       ),
     );
   }
@@ -117,7 +123,6 @@ class _AdminSubscriptionsTabState extends State<AdminSubscriptionsTab> {
       children: [
         Column(
           children: [
-            // Header
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
               child: Row(
@@ -157,22 +162,40 @@ class _AdminSubscriptionsTabState extends State<AdminSubscriptionsTab> {
             ),
             const SizedBox(height: 16),
             Expanded(
-              child: ListView.separated(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
-                itemCount: _plans.length,
-                separatorBuilder: (_, _) =>
-                    const SizedBox(height: 14),
-                itemBuilder: (_, i) => _PlanCard(
-                  plan: _plans[i],
-                  onEdit: () => _openEdit(_plans[i]),
-                  onDelete: () => _delete(_plans[i].id),
-                ),
+              child: StreamBuilder<QuerySnapshot>(
+                stream: _col.orderBy('order').snapshots(),
+                builder: (context, snap) {
+                  if (snap.connectionState == ConnectionState.waiting) {
+                    return const Center(child: CircularProgressIndicator());
+                  }
+                  final docs = snap.data?.docs ?? [];
+                  if (docs.isEmpty) {
+                    return const Center(
+                      child: Text('No plans yet.',
+                          style: TextStyle(color: AppColors.textGray)),
+                    );
+                  }
+                  return ListView.separated(
+                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+                    itemCount: docs.length,
+                    separatorBuilder: (ctx, i) => const SizedBox(height: 14),
+                    itemBuilder: (_, i) {
+                      final doc  = docs[i];
+                      final data = doc.data() as Map<String, dynamic>;
+                      return _PlanCard(
+                        name:   data['name']   ?? '',
+                        price:  data['price']  ?? '0',
+                        period: data['period'] ?? '',
+                        onEdit:   () => _openEdit(doc),
+                        onDelete: () => _delete(doc.id),
+                      );
+                    },
+                  );
+                },
               ),
             ),
           ],
         ),
-
-        // Modal
         if (_modal != null) _buildModal(context),
       ],
     );
@@ -191,8 +214,7 @@ class _AdminSubscriptionsTabState extends State<AdminSubscriptionsTab> {
               padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
               decoration: const BoxDecoration(
                 color: Colors.white,
-                borderRadius:
-                    BorderRadius.vertical(top: Radius.circular(24)),
+                borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
               ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -210,7 +232,7 @@ class _AdminSubscriptionsTabState extends State<AdminSubscriptionsTab> {
                   ),
                   const SizedBox(height: 16),
                   Text(
-                    _modal == 'add' ? 'Add New Plan' : 'Edit Plan',
+                    _editingId == null ? 'Add New Plan' : 'Edit Plan',
                     style: const TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.bold,
@@ -229,7 +251,7 @@ class _AdminSubscriptionsTabState extends State<AdminSubscriptionsTab> {
                     decoration: _fieldDeco('e.g. Pro Plan'),
                   ),
                   const SizedBox(height: 12),
-                  const Text('Price (₳)',
+                  const Text('Price (SAR)',
                       style: TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
@@ -248,33 +270,25 @@ class _AdminSubscriptionsTabState extends State<AdminSubscriptionsTab> {
                           color: AppColors.titleDark)),
                   const SizedBox(height: 8),
                   DropdownButtonFormField<String>(
-                    value: _period, // ignore: deprecated_member_use
+                    initialValue: _period,
                     decoration: _fieldDeco('Billing Period'),
                     items: _periods
-                        .map((p) => DropdownMenuItem(
-                              value: p,
-                              child: Text(p),
-                            ))
+                        .map((p) => DropdownMenuItem(value: p, child: Text(p)))
                         .toList(),
-                    onChanged: (v) =>
-                        setState(() => _period = v ?? _period),
+                    onChanged: (v) => setState(() => _period = v ?? _period),
                   ),
                   const SizedBox(height: 20),
                   Row(
                     children: [
                       Expanded(
                         child: OutlinedButton(
-                          onPressed: () =>
-                              setState(() => _modal = null),
+                          onPressed: () => setState(() => _modal = null),
                           style: OutlinedButton.styleFrom(
                             foregroundColor: AppColors.titleDark,
-                            side: const BorderSide(
-                                color: AppColors.inputBorder),
+                            side: const BorderSide(color: AppColors.inputBorder),
                             shape: RoundedRectangleBorder(
-                                borderRadius:
-                                    BorderRadius.circular(12)),
-                            padding: const EdgeInsets.symmetric(
-                                vertical: 14),
+                                borderRadius: BorderRadius.circular(12)),
+                            padding: const EdgeInsets.symmetric(vertical: 14),
                           ),
                           child: const Text('Cancel'),
                         ),
@@ -287,15 +301,12 @@ class _AdminSubscriptionsTabState extends State<AdminSubscriptionsTab> {
                             backgroundColor: AppColors.adminOrange,
                             foregroundColor: Colors.white,
                             shape: RoundedRectangleBorder(
-                                borderRadius:
-                                    BorderRadius.circular(12)),
+                                borderRadius: BorderRadius.circular(12)),
                             elevation: 0,
-                            padding: const EdgeInsets.symmetric(
-                                vertical: 14),
+                            padding: const EdgeInsets.symmetric(vertical: 14),
                           ),
                           child: const Text('Save',
-                              style: TextStyle(
-                                  fontWeight: FontWeight.bold)),
+                              style: TextStyle(fontWeight: FontWeight.bold)),
                         ),
                       ),
                     ],
@@ -311,11 +322,13 @@ class _AdminSubscriptionsTabState extends State<AdminSubscriptionsTab> {
 }
 
 class _PlanCard extends StatelessWidget {
-  final _Plan plan;
+  final String name, price, period;
   final VoidCallback onEdit, onDelete;
 
   const _PlanCard({
-    required this.plan,
+    required this.name,
+    required this.price,
+    required this.period,
     required this.onEdit,
     required this.onDelete,
   });
@@ -342,7 +355,7 @@ class _PlanCard extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
-                plan.name,
+                name,
                 style: const TextStyle(
                   fontSize: 17,
                   fontWeight: FontWeight.bold,
@@ -350,8 +363,8 @@ class _PlanCard extends StatelessWidget {
                 ),
               ),
               Container(
-                padding: const EdgeInsets.symmetric(
-                    horizontal: 12, vertical: 4),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                 decoration: BoxDecoration(
                   color: AppColors.greenLight,
                   borderRadius: BorderRadius.circular(20),
@@ -372,7 +385,7 @@ class _PlanCard extends StatelessWidget {
             text: TextSpan(
               children: [
                 TextSpan(
-                  text: '₳${plan.price}',
+                  text: 'SAR $price',
                   style: const TextStyle(
                     fontSize: 18,
                     fontWeight: FontWeight.bold,
@@ -380,7 +393,7 @@ class _PlanCard extends StatelessWidget {
                   ),
                 ),
                 TextSpan(
-                  text: ' / ${plan.period}',
+                  text: ' / $period',
                   style: const TextStyle(
                     fontSize: 13,
                     color: AppColors.textGray,
@@ -399,12 +412,10 @@ class _PlanCard extends StatelessWidget {
                   label: const Text('Edit'),
                   style: OutlinedButton.styleFrom(
                     foregroundColor: AppColors.titleDark,
-                    side: const BorderSide(
-                        color: AppColors.inputBorder),
+                    side: const BorderSide(color: AppColors.inputBorder),
                     shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(10)),
-                    padding:
-                        const EdgeInsets.symmetric(vertical: 11),
+                    padding: const EdgeInsets.symmetric(vertical: 11),
                   ),
                 ),
               ),
@@ -420,8 +431,7 @@ class _PlanCard extends StatelessWidget {
                     shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(10)),
                     elevation: 0,
-                    padding:
-                        const EdgeInsets.symmetric(vertical: 11),
+                    padding: const EdgeInsets.symmetric(vertical: 11),
                   ),
                 ),
               ),

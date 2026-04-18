@@ -2,10 +2,28 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    // Admins collection: only admins can read
+    match /admins/{adminId} {
+      allow read: if request.auth != null && request.auth.uid == adminId;
+      allow write: if false;
+    }
+
+    // Customers: read/write own doc, admins can read/delete
+    match /customers/{customerId} {
+      allow read: if request.auth != null
+                  && (request.auth.uid == customerId
+                      || exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+      allow write: if request.auth != null && request.auth.uid == customerId;
+      allow delete: if request.auth != null
+                    && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
     // Owners can read/write their own document and subcollections
     match /owners/{ownerId} {
       allow read: if request.auth != null;
       allow write: if request.auth != null && request.auth.uid == ownerId;
+      allow delete: if request.auth != null
+                    && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
 
       match /{subcollection}/{docId} {
         allow read: if request.auth != null;
@@ -25,7 +43,31 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // Allow admins full access (optional)
+    // Owner notifications: owner reads/marks their own, admins create
+    match /owner_notifications/{ownerId}/items/{itemId} {
+      allow read, update: if request.auth != null && request.auth.uid == ownerId;
+      allow create: if request.auth != null
+                    && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+      allow delete: if false;
+    }
+
+    // Violations: admins can read/write, owners can read their own
+    match /violations/{violationId} {
+      allow read: if request.auth != null
+                  && (resource.data.ownerId == request.auth.uid
+                      || exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+      allow create, update, delete: if request.auth != null
+                  && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    // Subscription plans: any authenticated user can read, only admins can write
+    match /subscription_plans/{planId} {
+      allow read: if request.auth != null;
+      allow write: if request.auth != null
+                   && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    // Deny everything else
     match /{document=**} {
       allow read, write: if false;
     }

@@ -12,12 +12,7 @@ class OwnerSubscriptionScreen extends StatefulWidget {
 }
 
 class _OwnerSubscriptionScreenState extends State<OwnerSubscriptionScreen> {
-  static const _plans = [
-    _Plan('Basic',  '3 Months Plan', 'SAR 89 / every 3 months',  89,  3),
-    _Plan('Pro',    '6 Months Plan', 'SAR 139 / every 6 months', 139, 6),
-    _Plan('Elite',  'Annual Plan',   'SAR 239 / per year',        239, 12),
-  ];
-
+  List<_Plan> _plans = [];
   Map<String, dynamic>? _subscription;
   bool _loading = true;
 
@@ -26,7 +21,50 @@ class _OwnerSubscriptionScreenState extends State<OwnerSubscriptionScreen> {
   @override
   void initState() {
     super.initState();
-    _loadSubscription();
+    _loadData();
+  }
+
+  Future<void> _loadData() async {
+    final results = await Future.wait([
+      FirebaseFirestore.instance
+          .collection('owners')
+          .doc(_uid)
+          .get(),
+      FirebaseFirestore.instance
+          .collection('subscription_plans')
+          .orderBy('order')
+          .get(),
+    ]);
+
+    if (mounted) {
+      final ownerDoc  = results[0] as DocumentSnapshot;
+      final plansSnap = results[1] as QuerySnapshot;
+
+      setState(() {
+        _subscription = (ownerDoc.data() as Map<String, dynamic>? ?? {})['subscription']
+            as Map<String, dynamic>?;
+        _plans = plansSnap.docs.map((d) {
+          final data   = d.data() as Map<String, dynamic>;
+          final name   = data['name']   as String? ?? '';
+          final price  = data['price']  as String? ?? '0';
+          final period = data['period'] as String? ?? '';
+
+          int months;
+          String label;
+          if (period == 'every 3 month') {
+            months = 3; label = '3 Months Plan';
+          } else if (period == 'every 6 month') {
+            months = 6; label = '6 Months Plan';
+          } else {
+            months = 12; label = 'Annual Plan';
+          }
+
+          return _Plan(name, label, 'SAR $price / $period',
+              int.tryParse(price) ?? 0, months);
+        }).toList();
+        _loading = false;
+      });
+    }
   }
 
   Future<void> _loadSubscription() async {
@@ -38,7 +76,6 @@ class _OwnerSubscriptionScreenState extends State<OwnerSubscriptionScreen> {
     if (mounted) {
       setState(() {
         _subscription = (doc.data() ?? {})['subscription'] as Map<String, dynamic>?;
-        _loading = false;
       });
     }
   }
@@ -61,7 +98,47 @@ class _OwnerSubscriptionScreenState extends State<OwnerSubscriptionScreen> {
       },
     });
 
-    await _loadSubscription();
+    if (mounted) await _loadSubscription();
+  }
+
+  Future<void> _cancelSubscription() async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text('Cancel Subscription',
+            style: TextStyle(fontWeight: FontWeight.w700, color: AppColors.titleDark)),
+        content: const Text(
+            'Are you sure you want to cancel your current plan? You can choose a new one afterwards.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Keep Plan',
+                style: TextStyle(color: AppColors.textGray)),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(context, true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.red,
+              foregroundColor: Colors.white,
+              elevation: 0,
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10)),
+            ),
+            child: const Text('Cancel Plan'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm != true) return;
+
+    await FirebaseFirestore.instance
+        .collection('owners')
+        .doc(_uid)
+        .update({'subscription': FieldValue.delete()});
+
+    if (mounted) await _loadSubscription();
   }
 
   void _showThankYouDialog(_Plan plan) {
@@ -167,7 +244,12 @@ class _OwnerSubscriptionScreenState extends State<OwnerSubscriptionScreen> {
 
                   // ── Current subscription status banner ─────────────
                   if (_subscription != null) ...[
-                    _StatusBanner(subscription: _subscription!),
+                    _StatusBanner(
+                      subscription: _subscription!,
+                      onCancel: _subscription!['status'] == 'active'
+                          ? _cancelSubscription
+                          : null,
+                    ),
                     const SizedBox(height: 24),
                   ],
 
@@ -205,7 +287,8 @@ class _OwnerSubscriptionScreenState extends State<OwnerSubscriptionScreen> {
 
 class _StatusBanner extends StatelessWidget {
   final Map<String, dynamic> subscription;
-  const _StatusBanner({required this.subscription});
+  final VoidCallback? onCancel;
+  const _StatusBanner({required this.subscription, this.onCancel});
 
   @override
   Widget build(BuildContext context) {
@@ -279,6 +362,20 @@ class _StatusBanner extends StatelessWidget {
               ],
             ),
           ),
+          if (onCancel != null) ...[
+            const SizedBox(width: 8),
+            GestureDetector(
+              onTap: onCancel,
+              child: Container(
+                padding: const EdgeInsets.all(6),
+                decoration: BoxDecoration(
+                  color: Colors.red.withValues(alpha: 0.12),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(Icons.close, color: Colors.red, size: 18),
+              ),
+            ),
+          ],
         ],
       ),
     );
