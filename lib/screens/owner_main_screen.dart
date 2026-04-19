@@ -16,6 +16,7 @@ class OwnerMainScreen extends StatefulWidget {
 class _OwnerMainScreenState extends State<OwnerMainScreen> {
   int _currentIndex = 0;
   int _homeReloadKey = 0;
+  int _bookingsTab = 0;
 
   void _goHome() {
     setState(() {
@@ -24,13 +25,21 @@ class _OwnerMainScreenState extends State<OwnerMainScreen> {
     });
   }
 
+  void _switchToBookings({int subTab = 0}) {
+    setState(() {
+      _currentIndex = 2;
+      _bookingsTab = subTab;
+    });
+  }
+
   List<Widget> get _tabs => [
     OwnerDashboardScreen(
       onTabSwitch: (i) => setState(() => _currentIndex = i),
+      onSwitchBookingsTab: _switchToBookings,
       reloadKey: _homeReloadKey,
     ),
     const OwnerManageMenuScreen(),
-    const OwnerBookingsScreen(),
+    OwnerBookingsScreen(initialTab: _bookingsTab),
     OwnerAccountScreen(onGoHome: _goHome),
     const OwnerReviewsScreen(),
   ];

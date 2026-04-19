@@ -2,6 +2,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import '../theme/app_colors.dart';
+import '../services/owner_notifications.dart';
 
 class OwnerSubscriptionScreen extends StatefulWidget {
   const OwnerSubscriptionScreen({super.key});
@@ -97,6 +98,13 @@ class _OwnerSubscriptionScreenState extends State<OwnerSubscriptionScreen> {
         'expiresAt':      Timestamp.fromDate(expires),
       },
     });
+
+    await OwnerNotif.send(
+      _uid,
+      type: 'subscription',
+      title: 'Subscription Activated',
+      body: 'Your ${plan.name} plan is now active. It expires on ${expires.day}/${expires.month}/${expires.year}.',
+    );
 
     if (mounted) await _loadSubscription();
   }

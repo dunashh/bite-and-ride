@@ -3,6 +3,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import '../theme/app_colors.dart';
+import '../services/owner_notifications.dart';
+import '../services/local_notifications.dart';
 import 'location_picker_screen.dart';
 
 class BookEventScreen extends StatefulWidget {
@@ -83,6 +85,15 @@ class _BookEventScreenState extends State<BookEventScreen> {
 
   bool get _timeValid => _startTime != null && _endTime != null && _durationHours >= 2;
 
+  DateTime get _firstAvailableDate {
+    DateTime date = DateTime.now();
+    while (_bookedDates.contains(
+        '${date.year}/${date.month.toString().padLeft(2, '0')}/${date.day.toString().padLeft(2, '0')}')) {
+      date = date.add(const Duration(days: 1));
+    }
+    return date;
+  }
+
   Future<void> _submitBooking() async {
     setState(() => _submitted = true);
 
@@ -112,7 +123,7 @@ class _BookEventScreenState extends State<BookEventScreen> {
           .get();
       final truckPhotoUrl = ownerDoc.data()?['photoUrl'] ?? '';
 
-      await FirebaseFirestore.instance.collection('bookings').add({
+      final bookingRef = await FirebaseFirestore.instance.collection('bookings').add({
         'ownerId': widget.ownerId,
         'customerId': user.uid,
         'clientName': clientName,
@@ -130,6 +141,35 @@ class _BookEventScreenState extends State<BookEventScreen> {
         'status': 'pending',
         'createdAt': FieldValue.serverTimestamp(),
       });
+
+      await OwnerNotif.send(
+        widget.ownerId,
+        type: 'booking_request',
+        title: 'New Booking Request',
+        body: '$clientName requested to book your truck for a ${_eventTypeController.text.trim()} on ${_dateController.text}.',
+        bookingId: bookingRef.id,
+      );
+
+      // Schedule local device notification one day before event at 9 AM
+      final dateParts = _dateController.text.split('/');
+      if (dateParts.length == 3) {
+        final eventDate = DateTime(
+          int.parse(dateParts[0]), // year
+          int.parse(dateParts[1]), // month
+          int.parse(dateParts[2]), // day
+        );
+        final reminderDate = eventDate.subtract(const Duration(days: 1));
+        final scheduledDate = DateTime(
+            reminderDate.year, reminderDate.month, reminderDate.day, 9, 0);
+        if (scheduledDate.isAfter(DateTime.now())) {
+          await LocalNotifService.scheduleReminder(
+            id: bookingRef.id,
+            title: 'Reminder: ${widget.restaurantName} tomorrow!',
+            body: '${_eventTypeController.text.trim()} on ${_dateController.text}',
+            scheduledDate: scheduledDate,
+          );
+        }
+      }
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -225,7 +265,7 @@ class _BookEventScreenState extends State<BookEventScreen> {
                           onTap: () async {
                             final picked = await showDatePicker(
                               context: context,
-                              initialDate: DateTime.now(),
+                              initialDate: _firstAvailableDate,
                               firstDate: DateTime.now(),
                               lastDate:
                                   DateTime.now().add(const Duration(days: 365)),

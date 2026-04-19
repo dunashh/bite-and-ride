@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import '../theme/app_colors.dart';
+import '../services/owner_notifications.dart';
 
 class CustomerReviewsScreen extends StatefulWidget {
   final String ownerId;
@@ -81,6 +82,13 @@ class _CustomerReviewsScreenState extends State<CustomerReviewsScreen> {
               .doc(widget.ownerId)
               .update({'reviewIds': FieldValue.arrayUnion([reviewRef.id])}),
         ]);
+
+        await OwnerNotif.send(
+          widget.ownerId,
+          type: 'new_review',
+          title: 'New Review',
+          body: '$name left a $_reviewRating-star review on your truck.',
+        );
       }
       setState(() {
         _showWriteReview = false;

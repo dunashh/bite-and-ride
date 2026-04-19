@@ -2,9 +2,13 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import '../theme/app_colors.dart';
+import 'owner_subscription_screen.dart';
 
 class OwnerNotificationsScreen extends StatefulWidget {
-  const OwnerNotificationsScreen({super.key});
+  final void Function(int)? onTabSwitch;
+  final void Function({int subTab})? onSwitchBookingsTab;
+
+  const OwnerNotificationsScreen({super.key, this.onTabSwitch, this.onSwitchBookingsTab});
 
   @override
   State<OwnerNotificationsScreen> createState() =>
@@ -26,6 +30,61 @@ class _OwnerNotificationsScreenState
   void initState() {
     super.initState();
     _markAllRead();
+  }
+
+  Future<void> _handleTap(String type, String? bookingId) async {
+    switch (type) {
+      case 'booking_request':
+      case 'booking_paid':
+      case 'booking_cancelled':
+      case 'reminder':
+        int subTab = type == 'booking_request' ? 0 : 1;
+        if (bookingId != null) {
+          final doc = await FirebaseFirestore.instance
+              .collection('bookings')
+              .doc(bookingId)
+              .get();
+          final status = (doc.data()?['status'] as String?) ?? 'pending';
+          subTab = status == 'pending' ? 0 : 1;
+
+          if (mounted && type == 'booking_request' && status != 'pending') {
+            await showDialog(
+              context: context,
+              builder: (ctx) => AlertDialog(
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                title: const Text('Booking No Longer Active',
+                    style: TextStyle(fontWeight: FontWeight.w700, color: AppColors.titleDark)),
+                content: Text(
+                  'This booking request has been ${status == 'cancelled' ? 'cancelled' : status}.',
+                  style: const TextStyle(color: AppColors.textGray),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(ctx),
+                    child: const Text('OK', style: TextStyle(color: AppColors.sageDark, fontWeight: FontWeight.w700)),
+                  ),
+                ],
+              ),
+            );
+          }
+        }
+        if (mounted) {
+          Navigator.pop(context);
+          widget.onSwitchBookingsTab?.call(subTab: subTab);
+        }
+        break;
+      case 'new_review':
+        Navigator.pop(context);
+        widget.onTabSwitch?.call(4);
+        break;
+      case 'subscription':
+        Navigator.pop(context);
+        Navigator.push(context,
+            MaterialPageRoute(builder: (_) => const OwnerSubscriptionScreen()));
+        break;
+      default:
+        break;
+    }
   }
 
   Future<void> _markAllRead() async {
@@ -86,6 +145,7 @@ class _OwnerNotificationsScreenState
                 }
 
                 final docs = List.of(snap.data?.docs ?? [])
+                  ..removeWhere((d) => (d.data() as Map)['isDismissed'] == true)
                   ..sort((a, b) {
                     final at = (a.data() as Map)['issuedAt'];
                     final bt = (b.data() as Map)['issuedAt'];
@@ -95,10 +155,7 @@ class _OwnerNotificationsScreenState
                     return 0;
                   });
 
-                // combine firestore + static items
-                final staticItems = _staticItems;
-
-                if (docs.isEmpty && staticItems.isEmpty) {
+                if (docs.isEmpty) {
                   return const Center(
                     child: Text('No notifications yet.',
                         style: TextStyle(color: AppColors.textGray)),
@@ -106,70 +163,60 @@ class _OwnerNotificationsScreenState
                 }
 
                 return ListView(
-                  padding:
-                      const EdgeInsets.fromLTRB(16, 12, 16, 24),
-                  children: [
-                    // Firestore notifications (violations etc.)
-                    ...docs.map((doc) {
-                      final d = doc.data() as Map<String, dynamic>;
-                      final isViolation = d['type'] == 'violation';
-                      return Padding(
-                        padding: const EdgeInsets.only(bottom: 12),
-                        child: _NotifCard(
-                          category: d['category'] ?? 'Notice',
-                          icon: isViolation
-                              ? Icons.gavel_rounded
-                              : Icons.notifications_outlined,
-                          title: d['title'] ?? '',
-                          body: d['body'] ?? '',
-                          time: _formatTime(d['issuedAt']),
-                          isViolation: isViolation,
-                        ),
-                      );
-                    }),
-
-                    // Static system notifications
-                    ...staticItems.map((item) => Padding(
-                          padding: const EdgeInsets.only(bottom: 12),
-                          child: _NotifCard(
-                            category: item.category,
-                            icon: item.icon,
-                            title: item.title,
-                            body: item.body,
-                            time: item.time,
-                            isViolation: false,
-                          ),
-                        )),
-                  ],
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+                  children: docs.map((doc) {
+                    final d = doc.data() as Map<String, dynamic>;
+                    final type = d['type'] as String? ?? '';
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: _NotifCard(
+                        icon: _iconForType(type),
+                        category: _categoryForType(type),
+                        title: d['title'] ?? '',
+                        body: d['body'] ?? '',
+                        time: _formatTime(d['issuedAt']),
+                        isViolation: type == 'violation',
+                        onDismiss: () => doc.reference.update({'isDismissed': true}),
+                        onTap: _isNavigable(type) ? () => _handleTap(type, d['bookingId'] as String?) : null,
+                      ),
+                    );
+                  }).toList(),
                 );
               },
             ),
     );
   }
 
-  static final List<_StaticNotif> _staticItems = [
-    _StaticNotif(
-      category: 'System Update',
-      icon: Icons.campaign_outlined,
-      title: 'Scheduled Maintenance Notice',
-      body: 'Our services will undergo essential maintenance on December 20th, from 2 AM to 4 AM UTC.',
-      time: '1 Day ago',
-    ),
-    _StaticNotif(
-      category: 'Booking Request',
-      icon: Icons.event_note_outlined,
-      title: 'New Booking Request',
-      body: 'You have received a new booking request from Lina Yousef for a wedding reception on Dec 22.',
-      time: '2 Days ago',
-    ),
-    _StaticNotif(
-      category: 'Upcoming Event',
-      icon: Icons.celebration_outlined,
-      title: 'Riyadh Food Festival 2025',
-      body: 'Join the Riyadh Food Festival at King Abdullah Park this weekend! Register your truck now.',
-      time: '3 Days ago',
-    ),
-  ];
+  static bool _isNavigable(String type) =>
+      type != 'violation' && type != 'admin_broadcast';
+
+  static IconData _iconForType(String type) {
+    switch (type) {
+      case 'booking_request':   return Icons.event_note_outlined;
+      case 'booking_paid':      return Icons.payments_outlined;
+      case 'booking_cancelled': return Icons.cancel_outlined;
+      case 'reminder':          return Icons.notifications_outlined;
+      case 'new_review':        return Icons.star_outline;
+      case 'subscription':      return Icons.credit_card_outlined;
+      case 'violation':         return Icons.gavel_rounded;
+      case 'admin_broadcast':   return Icons.campaign_outlined;
+      default:                  return Icons.notifications_outlined;
+    }
+  }
+
+  static String _categoryForType(String type) {
+    switch (type) {
+      case 'booking_request':   return 'Booking Request';
+      case 'booking_paid':      return 'Payment';
+      case 'booking_cancelled': return 'Booking Cancelled';
+      case 'reminder':          return 'Reminder';
+      case 'new_review':        return 'New Review';
+      case 'subscription':      return 'Subscription';
+      case 'violation':         return 'Violation';
+      case 'admin_broadcast':   return 'Announcement';
+      default:                  return 'Notice';
+    }
+  }
 }
 
 // ── Notification card ─────────────────────────────────────────────────────────
@@ -178,6 +225,8 @@ class _NotifCard extends StatelessWidget {
   final String category, title, body, time;
   final IconData icon;
   final bool isViolation;
+  final VoidCallback onDismiss;
+  final VoidCallback? onTap;
 
   const _NotifCard({
     required this.category,
@@ -186,6 +235,8 @@ class _NotifCard extends StatelessWidget {
     required this.body,
     required this.time,
     required this.isViolation,
+    required this.onDismiss,
+    this.onTap,
   });
 
   @override
@@ -195,7 +246,9 @@ class _NotifCard extends StatelessWidget {
     final bgColor =
         isViolation ? const Color(0xFFFFF8E1) : AppColors.white;
 
-    return Container(
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: bgColor,
@@ -219,14 +272,18 @@ class _NotifCard extends StatelessWidget {
             children: [
               Icon(icon, color: accentColor, size: 18),
               const SizedBox(width: 6),
-              Text(
-                category,
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: accentColor,
+              Expanded(
+                child: Text(
+                  category,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: accentColor,
+                  ),
                 ),
               ),
+              if (onTap != null)
+                Icon(Icons.chevron_right, size: 18, color: AppColors.iconGray),
             ],
           ),
           const SizedBox(height: 8),
@@ -248,30 +305,29 @@ class _NotifCard extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 10),
-          Align(
-            alignment: Alignment.centerRight,
-            child: Text(
-              time,
-              style: const TextStyle(
-                  fontSize: 12, color: AppColors.iconGray),
-            ),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                time,
+                style: const TextStyle(fontSize: 12, color: AppColors.iconGray),
+              ),
+              GestureDetector(
+                onTap: onDismiss,
+                child: const Text(
+                  'Dismiss',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.textGray,
+                  ),
+                ),
+              ),
+            ],
           ),
         ],
       ),
-    );
+    ));
   }
 }
 
-// ── Static notification model ─────────────────────────────────────────────────
-
-class _StaticNotif {
-  final String category, title, body, time;
-  final IconData icon;
-  const _StaticNotif({
-    required this.category,
-    required this.icon,
-    required this.title,
-    required this.body,
-    required this.time,
-  });
-}

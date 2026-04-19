@@ -7,9 +7,10 @@ import 'owner_subscription_screen.dart';
 
 class OwnerDashboardScreen extends StatefulWidget {
   final void Function(int)? onTabSwitch;
+  final void Function({int subTab})? onSwitchBookingsTab;
   final int reloadKey;
 
-  const OwnerDashboardScreen({super.key, this.onTabSwitch, this.reloadKey = 0});
+  const OwnerDashboardScreen({super.key, this.onTabSwitch, this.onSwitchBookingsTab, this.reloadKey = 0});
 
   @override
   State<OwnerDashboardScreen> createState() => _OwnerDashboardScreenState();
@@ -70,6 +71,42 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
         _loading       = false;
       });
     }
+
+    _checkSubscriptionExpiry(uid, ownerDoc.data());
+  }
+
+  Future<void> _checkSubscriptionExpiry(String uid, Map<String, dynamic>? data) async {
+    final sub = data?['subscription'] as Map<String, dynamic>?;
+    if (sub == null || sub['status'] != 'active') return;
+
+    final expiresAt = sub['expiresAt'];
+    if (expiresAt is! Timestamp) return;
+
+    final daysLeft = expiresAt.toDate().difference(DateTime.now()).inDays;
+    if (daysLeft > 7) return;
+
+    // Use a fixed doc ID so we don't create duplicate warnings
+    final docId = 'expiry_warning_${expiresAt.seconds}';
+    final existing = await FirebaseFirestore.instance
+        .collection('owner_notifications')
+        .doc(uid)
+        .collection('items')
+        .doc(docId)
+        .get();
+    if (existing.exists) return;
+
+    await FirebaseFirestore.instance
+        .collection('owner_notifications')
+        .doc(uid)
+        .collection('items')
+        .doc(docId)
+        .set({
+      'type': 'subscription',
+      'title': 'Subscription Expiring Soon',
+      'body': 'Your ${sub['plan']} plan expires in $daysLeft day${daysLeft == 1 ? '' : 's'}. Renew to stay visible to customers.',
+      'isRead': false,
+      'issuedAt': FieldValue.serverTimestamp(),
+    });
   }
 
   String get _subscriptionStatus {
@@ -175,7 +212,11 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
                 onPressed: () => Navigator.push(
                   context,
                   MaterialPageRoute(
-                      builder: (_) => const OwnerNotificationsScreen()),
+                    builder: (_) => OwnerNotificationsScreen(
+                      onTabSwitch: widget.onTabSwitch,
+                      onSwitchBookingsTab: widget.onSwitchBookingsTab,
+                    ),
+                  ),
                 ),
               );
             },

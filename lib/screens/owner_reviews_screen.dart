@@ -2,6 +2,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import '../theme/app_colors.dart';
+import '../services/customer_notifications.dart';
 
 class OwnerReviewsScreen extends StatelessWidget {
   const OwnerReviewsScreen({super.key});
@@ -331,7 +332,27 @@ class OwnerReviewsScreen extends StatelessWidget {
                     onPressed: () async {
                       final text = ctrl.text.trim();
                       if (text.isEmpty) return;
+                      final isNewReply = (data['ownerReply'] as String? ?? '').isEmpty;
                       await _saveReply(docId, text);
+                      if (isNewReply) {
+                        final customerId = data['customerId'] as String?;
+                        if (customerId != null) {
+                          final ownerDoc = await FirebaseFirestore.instance
+                              .collection('owners')
+                              .doc(_uid)
+                              .get();
+                          final ownerData = ownerDoc.data() ?? {};
+                          await CustomerNotif.send(
+                            customerId,
+                            type: 'review_reply',
+                            title: 'Owner Replied to Your Review',
+                            body: '${ownerData['foodTruckName'] ?? 'The owner'} replied: "$text"',
+                            ownerId: _uid,
+                            truckName: ownerData['foodTruckName'] as String? ?? '',
+                            truckPhotoUrl: ownerData['photoUrl'] as String? ?? '',
+                          );
+                        }
+                      }
                       if (ctx.mounted) Navigator.pop(ctx);
                     },
                     style: ElevatedButton.styleFrom(

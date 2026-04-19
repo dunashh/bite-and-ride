@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import '../theme/app_colors.dart';
@@ -374,27 +375,15 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
             ),
           ),
           const Spacer(),
-          // Notifications bell
-          GestureDetector(
+          // Notifications bell with unread badge
+          _NotifBell(
             onTap: () => Navigator.push(
               context,
               MaterialPageRoute(
-                  builder: (_) => const NotificationsScreen()),
-            ),
-            child: Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: AppColors.white,
-                borderRadius: BorderRadius.circular(10),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.08),
-                    blurRadius: 6,
-                  ),
-                ],
+                builder: (_) => NotificationsScreen(
+                  onTabSwitch: (i) => setState(() => _bottomNavIndex = i),
+                ),
               ),
-              child: Icon(Icons.notifications_outlined,
-                  color: AppColors.sageDark, size: 20),
             ),
           ),
         ],
@@ -1118,6 +1107,72 @@ class _TruckRatingBadge extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+}
+
+// ── Notification bell with unread badge ──────────────────────────────────────
+
+class _NotifBell extends StatelessWidget {
+  final VoidCallback onTap;
+  const _NotifBell({required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) return _bell(context, false);
+
+    return StreamBuilder<QuerySnapshot>(
+      stream: FirebaseFirestore.instance
+          .collection('customer_notifications')
+          .doc(uid)
+          .collection('items')
+          .where('isRead', isEqualTo: false)
+          .where('isDismissed', isEqualTo: false)
+          .snapshots(),
+      builder: (context, snap) {
+        final hasUnread = (snap.data?.docs.isNotEmpty) ?? false;
+        return _bell(context, hasUnread);
+      },
+    );
+  }
+
+  Widget _bell(BuildContext context, bool hasUnread) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: AppColors.white,
+              borderRadius: BorderRadius.circular(10),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.08),
+                  blurRadius: 6,
+                ),
+              ],
+            ),
+            child: const Icon(Icons.notifications_outlined,
+                color: AppColors.sageDark, size: 20),
+          ),
+          if (hasUnread)
+            Positioned(
+              top: -2,
+              right: -2,
+              child: Container(
+                width: 10,
+                height: 10,
+                decoration: const BoxDecoration(
+                  color: Colors.redAccent,
+                  shape: BoxShape.circle,
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

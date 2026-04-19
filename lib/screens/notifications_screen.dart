@@ -1,35 +1,123 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import '../theme/app_colors.dart';
+import 'customer_reviews_screen.dart';
 
-class NotificationsScreen extends StatelessWidget {
-  const NotificationsScreen({super.key});
+class NotificationsScreen extends StatefulWidget {
+  final void Function(int)? onTabSwitch;
 
-  static const List<_NotifData> _items = [
-    _NotifData(
-      category: 'System Update',
-      icon: Icons.campaign_outlined,
-      title: 'Scheduled Maintenance Notice',
-      body:
-          'Our services will undergo essential maintenance on December 20th, from 2 AM to 4 AM UTC.',
-      time: 'Just now',
-    ),
-    _NotifData(
-      category: 'Upcoming Festival',
-      icon: Icons.celebration_outlined,
-      title: 'Riyadh Food Festival 2025',
-      body:
-          'Join us at King Abdullah Park this weekend! Over 50 food trucks featuring international cuisines.',
-      time: '1hr ago',
-    ),
-    _NotifData(
-      category: 'Upcoming Festival',
-      icon: Icons.celebration_outlined,
-      title: 'Street Food Night Market',
-      body:
-          'Experience diverse flavors at Diplomatic Quarter. Live music and entertainment.',
-      time: '1 Day ago',
-    ),
-  ];
+  const NotificationsScreen({super.key, this.onTabSwitch});
+
+  @override
+  State<NotificationsScreen> createState() => _NotificationsScreenState();
+}
+
+class _NotificationsScreenState extends State<NotificationsScreen> {
+  String? get _uid => FirebaseAuth.instance.currentUser?.uid;
+
+  CollectionReference? get _col => _uid == null
+      ? null
+      : FirebaseFirestore.instance
+          .collection('customer_notifications')
+          .doc(_uid)
+          .collection('items');
+
+  @override
+  void initState() {
+    super.initState();
+    _markAllRead();
+  }
+
+  Future<void> _markAllRead() async {
+    final col = _col;
+    if (col == null) return;
+    final snap = await col.where('isRead', isEqualTo: false).get();
+    for (final doc in snap.docs) {
+      doc.reference.update({'isRead': true});
+    }
+  }
+
+  Future<void> _handleTap(Map<String, dynamic> d) async {
+    final type = d['type'] as String? ?? '';
+    switch (type) {
+      case 'booking_accepted':
+      case 'booking_declined':
+      case 'booking_cancelled':
+      case 'reminder':
+        Navigator.pop(context);
+        widget.onTabSwitch?.call(2);
+        break;
+      case 'review_reply':
+        final ownerId = d['ownerId'] as String? ?? '';
+        final truckName = d['truckName'] as String? ?? '';
+        final truckPhotoUrl = d['truckPhotoUrl'] as String? ?? '';
+        Navigator.pop(context);
+        Navigator.push(context, MaterialPageRoute(
+          builder: (_) => CustomerReviewsScreen(
+            ownerId: ownerId,
+            truckName: truckName,
+            truckPhotoUrl: truckPhotoUrl,
+          ),
+        ));
+        break;
+      default:
+        break;
+    }
+  }
+
+  String _formatTime(dynamic ts) {
+    if (ts is! Timestamp) return '';
+    final d = ts.toDate();
+    final now = DateTime.now();
+    final diff = now.difference(d);
+    if (diff.inMinutes < 1) return 'Just now';
+    if (diff.inMinutes < 60) return '${diff.inMinutes}m ago';
+    if (diff.inHours < 24) return '${diff.inHours}hr ago';
+    if (diff.inDays < 7) return '${diff.inDays}d ago';
+    return '${d.day}/${d.month}/${d.year}';
+  }
+
+  static bool _isNavigable(String type) =>
+      type == 'booking_accepted' ||
+      type == 'booking_declined' ||
+      type == 'booking_cancelled' ||
+      type == 'reminder' ||
+      type == 'review_reply';
+
+  static IconData _iconForType(String type) {
+    switch (type) {
+      case 'booking_accepted':  return Icons.check_circle_outline;
+      case 'booking_declined':  return Icons.cancel_outlined;
+      case 'booking_cancelled': return Icons.event_busy_outlined;
+      case 'reminder':          return Icons.notifications_outlined;
+      case 'review_reply':      return Icons.reply_outlined;
+      case 'admin_broadcast':   return Icons.campaign_outlined;
+      default:                  return Icons.notifications_outlined;
+    }
+  }
+
+  static String _categoryForType(String type) {
+    switch (type) {
+      case 'booking_accepted':  return 'Booking Accepted';
+      case 'booking_declined':  return 'Booking Declined';
+      case 'booking_cancelled': return 'Booking Cancelled';
+      case 'reminder':          return 'Reminder';
+      case 'review_reply':      return 'New Reply';
+      case 'admin_broadcast':   return 'Announcement';
+      default:                  return 'Notice';
+    }
+  }
+
+  static Color _accentForType(String type) {
+    switch (type) {
+      case 'booking_accepted': return const Color(0xFF2E7D4F);
+      case 'booking_declined':
+      case 'booking_cancelled': return Colors.redAccent;
+      case 'review_reply':      return AppColors.sageDark;
+      default:                  return AppColors.sageDark;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -39,11 +127,12 @@ class NotificationsScreen extends StatelessWidget {
         backgroundColor: AppColors.background,
         elevation: 0,
         leading: IconButton(
-          icon: Icon(Icons.arrow_back, color: AppColors.titleDark),
+          icon: const Icon(Icons.arrow_back_ios_new_rounded,
+              color: AppColors.titleDark, size: 20),
           onPressed: () => Navigator.pop(context),
         ),
-        title: Text(
-          'Notifications Center',
+        title: const Text(
+          'Notifications',
           style: TextStyle(
             fontSize: 18,
             fontWeight: FontWeight.w700,
@@ -51,13 +140,63 @@ class NotificationsScreen extends StatelessWidget {
           ),
         ),
       ),
-      body: ListView.separated(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-        itemCount: _items.length,
-        separatorBuilder: (_, _) => const SizedBox(height: 12),
-        itemBuilder: (_, i) => _NotifCard(data: _items[i]),
-      ),
-      bottomNavigationBar: _BottomNav(activeIndex: 0, context: context),
+      body: _col == null
+          ? const Center(child: Text('Not logged in'))
+          : StreamBuilder<QuerySnapshot>(
+              stream: _col!.snapshots(),
+              builder: (context, snap) {
+                if (snap.connectionState == ConnectionState.waiting) {
+                  return const Center(
+                      child: CircularProgressIndicator(color: AppColors.sageDark));
+                }
+                if (snap.hasError) {
+                  return Center(child: Text('Error: ${snap.error}'));
+                }
+
+                final docs = List.of(snap.data?.docs ?? [])
+                  ..removeWhere((d) =>
+                      (d.data() as Map)['isDismissed'] == true)
+                  ..sort((a, b) {
+                    final at = (a.data() as Map)['issuedAt'];
+                    final bt = (b.data() as Map)['issuedAt'];
+                    if (at is Timestamp && bt is Timestamp) {
+                      return bt.compareTo(at);
+                    }
+                    return 0;
+                  });
+
+                if (docs.isEmpty) {
+                  return const Center(
+                    child: Text('No notifications yet.',
+                        style: TextStyle(color: AppColors.textGray)),
+                  );
+                }
+
+                return ListView(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+                  children: docs.map((doc) {
+                    final d = doc.data() as Map<String, dynamic>;
+                    final type = d['type'] as String? ?? '';
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: _NotifCard(
+                        icon: _iconForType(type),
+                        category: _categoryForType(type),
+                        accentColor: _accentForType(type),
+                        title: d['title'] ?? '',
+                        body: d['body'] ?? '',
+                        time: _formatTime(d['issuedAt']),
+                        onDismiss: () =>
+                            doc.reference.update({'isDismissed': true}),
+                        onTap: _isNavigable(type)
+                            ? () => _handleTap(d)
+                            : null,
+                      ),
+                    );
+                  }).toList(),
+                );
+              },
+            ),
     );
   }
 }
@@ -65,169 +204,102 @@ class NotificationsScreen extends StatelessWidget {
 // ── Notification card ─────────────────────────────────────────────────────────
 
 class _NotifCard extends StatelessWidget {
-  final _NotifData data;
+  final String category, title, body, time;
+  final IconData icon;
+  final Color accentColor;
+  final VoidCallback onDismiss;
+  final VoidCallback? onTap;
 
-  const _NotifCard({required this.data});
-
-  static const Color _orange = Color(0xFFE87B3A);
+  const _NotifCard({
+    required this.category,
+    required this.icon,
+    required this.accentColor,
+    required this.title,
+    required this.body,
+    required this.time,
+    required this.onDismiss,
+    this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppColors.white,
-        borderRadius: BorderRadius.circular(14),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 6,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Category row
-          Row(
-            children: [
-              Icon(data.icon, color: _orange, size: 18),
-              const SizedBox(width: 6),
-              Text(
-                data.category,
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: _orange,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-
-          // Title
-          Text(
-            data.title,
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w700,
-              color: AppColors.titleDark,
-            ),
-          ),
-          const SizedBox(height: 6),
-
-          // Body
-          Text(
-            data.body,
-            style: TextStyle(
-              fontSize: 13,
-              color: AppColors.textGray,
-              height: 1.4,
-            ),
-          ),
-          const SizedBox(height: 10),
-
-          // Read More + timestamp
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text(
-                'Read More',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: _orange,
-                ),
-              ),
-              Text(
-                data.time,
-                style: TextStyle(fontSize: 12, color: AppColors.iconGray),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// ── Bottom nav ────────────────────────────────────────────────────────────────
-
-class _BottomNav extends StatelessWidget {
-  final int activeIndex;
-  final BuildContext context;
-
-  const _BottomNav({required this.activeIndex, required this.context});
-
-  @override
-  Widget build(BuildContext _) {
-    return Container(
-      height: 64,
-      decoration: BoxDecoration(
-        color: AppColors.white,
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.07),
-            blurRadius: 8,
-            offset: const Offset(0, -2),
-          ),
-        ],
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceAround,
-        children: [
-          _navItem(Icons.home_outlined, 'Home', activeIndex == 0),
-          _navItem(Icons.person_outline, 'Account', activeIndex == 1),
-          _navItem(
-              Icons.calendar_month_outlined, 'Bookings', activeIndex == 2),
-        ],
-      ),
-    );
-  }
-
-  Widget _navItem(IconData icon, String label, bool selected) {
-    final color =
-        selected ? const Color(0xFFE87B3A) : AppColors.iconGray;
     return GestureDetector(
-      onTap: () => Navigator.pop(context),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: AppColors.white,
+          borderRadius: BorderRadius.circular(14),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.05),
+              blurRadius: 6,
+              offset: const Offset(0, 2),
+            ),
+          ],
+        ),
         child: Column(
-          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(icon, color: color, size: 24),
-            const SizedBox(height: 3),
+            Row(
+              children: [
+                Icon(icon, color: accentColor, size: 18),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    category,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: accentColor,
+                    ),
+                  ),
+                ),
+                if (onTap != null)
+                  Icon(Icons.chevron_right, size: 18, color: AppColors.iconGray),
+              ],
+            ),
+            const SizedBox(height: 8),
             Text(
-              label,
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight:
-                    selected ? FontWeight.w600 : FontWeight.w400,
-                color: color,
+              title,
+              style: const TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+                color: AppColors.titleDark,
               ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              body,
+              style: const TextStyle(
+                fontSize: 13,
+                color: AppColors.textGray,
+                height: 1.4,
+              ),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(time,
+                    style: const TextStyle(
+                        fontSize: 12, color: AppColors.iconGray)),
+                GestureDetector(
+                  onTap: onDismiss,
+                  child: const Text(
+                    'Dismiss',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textGray,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ],
         ),
       ),
     );
   }
-}
-
-// ── Data model ────────────────────────────────────────────────────────────────
-
-class _NotifData {
-  final String category;
-  final IconData icon;
-  final String title;
-  final String body;
-  final String time;
-
-  const _NotifData({
-    required this.category,
-    required this.icon,
-    required this.title,
-    required this.body,
-    required this.time,
-  });
 }

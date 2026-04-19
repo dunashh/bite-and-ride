@@ -2,6 +2,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import '../theme/app_colors.dart';
+import '../services/owner_notifications.dart';
 
 class BookingHistoryScreen extends StatelessWidget {
   const BookingHistoryScreen({super.key});
@@ -146,6 +147,17 @@ class _BookingCard extends StatelessWidget {
           .collection('bookings')
           .doc(docId)
           .update({'status': 'cancelled'});
+
+      final ownerId = data['ownerId'] as String?;
+      if (ownerId != null) {
+        await OwnerNotif.send(
+          ownerId,
+          type: 'booking_cancelled',
+          title: 'Booking Cancelled',
+          body: '${data['clientName']} cancelled their booking for ${data['eventName']} on ${data['date']}.',
+          bookingId: docId,
+        );
+      }
     }
   }
 
@@ -168,6 +180,17 @@ class _BookingCard extends StatelessWidget {
               .collection('bookings')
               .doc(docId)
               .update({'paymentStatus': 'paid'});
+
+          final ownerId = data['ownerId'] as String?;
+          if (ownerId != null) {
+            await OwnerNotif.send(
+              ownerId,
+              type: 'booking_paid',
+              title: 'Payment Received',
+              body: '${data['clientName']} paid SAR ${data['estimatedPrice']} for their ${data['eventName']} booking on ${data['date']}.',
+              bookingId: docId,
+            );
+          }
           if (context.mounted) {
             Navigator.pop(sheetCtx);
             showDialog(

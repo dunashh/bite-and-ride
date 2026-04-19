@@ -2,9 +2,13 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import '../theme/app_colors.dart';
+import '../services/owner_notifications.dart';
+import '../services/customer_notifications.dart';
+import '../services/local_notifications.dart';
 
 class OwnerBookingsScreen extends StatefulWidget {
-  const OwnerBookingsScreen({super.key});
+  final int initialTab;
+  const OwnerBookingsScreen({super.key, this.initialTab = 0});
 
   @override
   State<OwnerBookingsScreen> createState() => _OwnerBookingsScreenState();
@@ -19,7 +23,15 @@ class _OwnerBookingsScreenState extends State<OwnerBookingsScreen>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 2, vsync: this);
+    _tabController = TabController(length: 2, vsync: this, initialIndex: widget.initialTab);
+  }
+
+  @override
+  void didUpdateWidget(OwnerBookingsScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.initialTab != oldWidget.initialTab) {
+      _tabController.animateTo(widget.initialTab);
+    }
   }
 
   @override
@@ -33,7 +45,7 @@ class _OwnerBookingsScreenState extends State<OwnerBookingsScreen>
       .where('ownerId', isEqualTo: _uid)
       .snapshots();
 
-  void _showActionDialog(String docId, String action) {
+  void _showActionDialog(String docId, String action, Map<String, dynamic> data) {
     final noteCtrl = TextEditingController();
     final isAccept = action == 'accepted';
 
@@ -97,6 +109,28 @@ class _OwnerBookingsScreenState extends State<OwnerBookingsScreen>
                 if (noteCtrl.text.trim().isNotEmpty)
                   'ownerNote': noteCtrl.text.trim(),
               });
+              final customerId = data['customerId'] as String?;
+              if (customerId != null) {
+                final ownerDoc = await FirebaseFirestore.instance
+                    .collection('owners')
+                    .doc(_uid)
+                    .get();
+                final ownerData = ownerDoc.data() ?? {};
+                final truckName = ownerData['foodTruckName'] as String? ?? '';
+                final truckPhotoUrl = ownerData['photoUrl'] as String? ?? '';
+                await CustomerNotif.send(
+                  customerId,
+                  type: isAccept ? 'booking_accepted' : 'booking_declined',
+                  title: isAccept ? 'Booking Accepted!' : 'Booking Declined',
+                  body: isAccept
+                      ? 'Your booking for ${data['eventName'] ?? 'your event'} with $truckName has been accepted. Please proceed with payment.'
+                      : 'Your booking for ${data['eventName'] ?? 'your event'} with $truckName was declined.${noteCtrl.text.trim().isNotEmpty ? ' Reason: ${noteCtrl.text.trim()}' : ''}',
+                  bookingId: docId,
+                  ownerId: _uid,
+                  truckName: truckName,
+                  truckPhotoUrl: truckPhotoUrl,
+                );
+              }
             },
             child: Text(
               isAccept ? 'Accept' : 'Decline',
@@ -337,6 +371,8 @@ class _OwnerBookingsScreenState extends State<OwnerBookingsScreen>
                             setDialogState(() => submitted = true);
                             return;
                           }
+                          final formattedTime = reminderTime?.format(context) ?? '';
+                          final messenger = ScaffoldMessenger.of(context);
                           Navigator.pop(ctx);
                           await FirebaseFirestore.instance
                               .collection('bookings')
@@ -344,18 +380,41 @@ class _OwnerBookingsScreenState extends State<OwnerBookingsScreen>
                               .update({
                             'reminder': {
                               'date': reminderDate,
-                              'time': reminderTime?.format(context) ?? '',
+                              'time': formattedTime,
                               'note': noteCtrl.text.trim(),
                             }
                           });
+                          await OwnerNotif.send(
+                            _uid,
+                            type: 'reminder',
+                            title: 'Reminder Set',
+                            body: 'Reminder for ${data['eventName']} (${data['clientName']}) on $reminderDate at $formattedTime. Note: ${noteCtrl.text.trim()}',
+                            bookingId: docId,
+                          );
+
+                          // Schedule the local device notification
+                          final parts = reminderDate.split('/');
+                          if (parts.length == 3 && reminderTime != null) {
+                            final scheduledDate = DateTime(
+                              int.parse(parts[0]),
+                              int.parse(parts[1]),
+                              int.parse(parts[2]),
+                              reminderTime!.hour,
+                              reminderTime!.minute,
+                            );
+                            await LocalNotifService.scheduleReminder(
+                              id: docId,
+                              title: 'Reminder: ${data['eventName']}',
+                              body: '${data['clientName']} — $formattedTime. ${noteCtrl.text.trim()}',
+                              scheduledDate: scheduledDate,
+                            );
+                          }
                           if (mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: const Text('Reminder set!'),
+                            messenger.showSnackBar(
+                              const SnackBar(
+                                content: Text('Reminder set!'),
                                 backgroundColor: AppColors.sageDark,
                                 behavior: SnackBarBehavior.floating,
-                                shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(10)),
                               ),
                             );
                           }
@@ -386,7 +445,7 @@ class _OwnerBookingsScreenState extends State<OwnerBookingsScreen>
     );
   }
 
-  void _showCancelDialog(String docId) {
+  void _showCancelDialog(String docId, Map<String, dynamic> data) {
     final reasonCtrl = TextEditingController();
     bool hasError = false;
 
@@ -458,6 +517,26 @@ class _OwnerBookingsScreenState extends State<OwnerBookingsScreen>
                   'status': 'cancelled',
                   'ownerNote': reasonCtrl.text.trim(),
                 });
+                final customerId = data['customerId'] as String?;
+                if (customerId != null) {
+                  final ownerDoc = await FirebaseFirestore.instance
+                      .collection('owners')
+                      .doc(_uid)
+                      .get();
+                  final ownerData = ownerDoc.data() ?? {};
+                  final truckName = ownerData['foodTruckName'] as String? ?? '';
+                  final truckPhotoUrl = ownerData['photoUrl'] as String? ?? '';
+                  await CustomerNotif.send(
+                    customerId,
+                    type: 'booking_cancelled',
+                    title: 'Booking Cancelled',
+                    body: 'Your booking for ${data['eventName'] ?? 'your event'} with $truckName was cancelled by the owner. Reason: ${reasonCtrl.text.trim()}',
+                    bookingId: docId,
+                    ownerId: _uid,
+                    truckName: truckName,
+                    truckPhotoUrl: truckPhotoUrl,
+                  );
+                }
               },
               child: const Text('Confirm Cancel',
                   style: TextStyle(
@@ -556,9 +635,9 @@ class _OwnerBookingsScreenState extends State<OwnerBookingsScreen>
                           docId: doc.id,
                           data: data,
                           onAccept: () =>
-                              _showActionDialog(doc.id, 'accepted'),
+                              _showActionDialog(doc.id, 'accepted', data),
                           onDecline: () =>
-                              _showActionDialog(doc.id, 'declined'),
+                              _showActionDialog(doc.id, 'declined', data),
                           onReminder: null,
                           onCancel: null,
                         );
@@ -576,9 +655,11 @@ class _OwnerBookingsScreenState extends State<OwnerBookingsScreen>
                       itemBuilder: (_, i) {
                         final doc = others[i];
                         final data = doc.data() as Map<String, dynamic>;
+                        final bookingStatus = data['status'] as String? ?? '';
                         final isPaid = data['paymentStatus'] == 'paid';
                         final isAwaitingPayment =
-                            data['paymentStatus'] == 'awaiting_payment';
+                            data['paymentStatus'] == 'awaiting_payment' &&
+                            bookingStatus == 'accepted';
                         return _BookingCard(
                           docId: doc.id,
                           data: data,
@@ -588,7 +669,7 @@ class _OwnerBookingsScreenState extends State<OwnerBookingsScreen>
                               ? () => _showReminderDialog(context, doc.id, data)
                               : null,
                           onCancel: isAwaitingPayment
-                              ? () => _showCancelDialog(doc.id)
+                              ? () => _showCancelDialog(doc.id, data)
                               : null,
                         );
                       },
@@ -849,6 +930,11 @@ class _StatusBadge extends StatelessWidget {
         bg = const Color(0xFFFFEBEE);
         fg = Colors.redAccent;
         label = 'Declined';
+        break;
+      case 'cancelled':
+        bg = const Color(0xFFF5F5F5);
+        fg = AppColors.textGray;
+        label = 'Cancelled';
         break;
       default:
         bg = const Color(0xFFFFF8E1);
