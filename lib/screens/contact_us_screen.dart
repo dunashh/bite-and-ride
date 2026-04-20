@@ -1,3 +1,5 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import '../theme/app_colors.dart';
 
@@ -16,6 +18,15 @@ class _ContactUsScreenState extends State<ContactUsScreen> {
 
   static const Color _orange = Color(0xFFE87B3A);
 
+  @override
+  void initState() {
+    super.initState();
+    final user = FirebaseAuth.instance.currentUser;
+    if (user?.email != null) {
+      _emailController.text = user!.email!;
+    }
+  }
+
   bool get _allFilled =>
       _nameController.text.trim().isNotEmpty &&
       _emailController.text.trim().isNotEmpty &&
@@ -31,7 +42,9 @@ class _ContactUsScreenState extends State<ContactUsScreen> {
     super.dispose();
   }
 
-  void _send() {
+  bool _sending = false;
+
+  Future<void> _send() async {
     final email = _emailController.text.trim();
     final emailValid = RegExp(r'^[^@]+@[^@]+\.[^@]+').hasMatch(email);
     if (!emailValid) {
@@ -46,22 +59,50 @@ class _ContactUsScreenState extends State<ContactUsScreen> {
       );
       return;
     }
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: const Text(
-            "Message sent! We'll get back to you as soon as possible."),
-        backgroundColor: AppColors.sageDark,
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(10),
+
+    setState(() => _sending = true);
+    try {
+      final uid = FirebaseAuth.instance.currentUser?.uid;
+      await FirebaseFirestore.instance.collection('contact_messages').add({
+        'name': _nameController.text.trim(),
+        'email': email,
+        'subject': _subjectController.text.trim(),
+        'message': _messageController.text.trim(),
+        'uid': uid,
+        'createdAt': FieldValue.serverTimestamp(),
+        'status': 'unread',
+      });
+
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text(
+              "Message sent! We'll get back to you as soon as possible."),
+          backgroundColor: AppColors.sageDark,
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+          ),
         ),
-      ),
-    );
-    _nameController.clear();
-    _emailController.clear();
-    _subjectController.clear();
-    _messageController.clear();
-    setState(() {});
+      );
+      _nameController.clear();
+      _emailController.clear();
+      _subjectController.clear();
+      _messageController.clear();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text('Failed to send message. Please try again.'),
+          backgroundColor: Colors.redAccent,
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(10)),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
   }
 
   @override
@@ -136,25 +177,34 @@ class _ContactUsScreenState extends State<ContactUsScreen> {
 
             // Send button
             GestureDetector(
-              onTap: _allFilled ? _send : null,
+              onTap: (_allFilled && !_sending) ? _send : null,
               child: Container(
                 width: double.infinity,
                 height: 54,
                 decoration: BoxDecoration(
-                  color: _allFilled
+                  color: (_allFilled && !_sending)
                       ? _orange
                       : _orange.withValues(alpha: 0.4),
                   borderRadius: BorderRadius.circular(12),
                 ),
-                child: const Center(
-                  child: Text(
-                    'Send',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
-                      color: Colors.white,
-                    ),
-                  ),
+                child: Center(
+                  child: _sending
+                      ? const SizedBox(
+                          width: 22,
+                          height: 22,
+                          child: CircularProgressIndicator(
+                            color: Colors.white,
+                            strokeWidth: 2.5,
+                          ),
+                        )
+                      : const Text(
+                          'Send',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            color: Colors.white,
+                          ),
+                        ),
                 ),
               ),
             ),

@@ -7,6 +7,7 @@ class OwnerNotif {
     required String title,
     required String body,
     String? bookingId,
+    String? contactMessageId,
   }) async {
     final ownerDoc = await FirebaseFirestore.instance
         .collection('owners')
@@ -31,6 +32,7 @@ class OwnerNotif {
       'isRead': false,
       'issuedAt': FieldValue.serverTimestamp(),
       'bookingId': bookingId,
+      'contactMessageId': contactMessageId,
     });
   }
 }

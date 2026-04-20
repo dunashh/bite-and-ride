@@ -453,12 +453,16 @@ class _MenuItemCard extends StatelessWidget {
               child: ClipRRect(
                 borderRadius: const BorderRadius.vertical(
                     top: Radius.circular(14)),
-                child: Image.network(
-                  imageUrl,
+                child: SizedBox(
+                  height: 150,
                   width: double.infinity,
-                  height: 140,
-                  fit: BoxFit.cover,
-                  errorBuilder: (context, error, stack) => const SizedBox(),
+                  child: Image.network(
+                    imageUrl,
+                    height: 150,
+                    width: double.infinity,
+                    fit: BoxFit.contain,
+                    errorBuilder: (context, error, stack) => const SizedBox(),
+                  ),
                 ),
               ),
             ),

@@ -773,7 +773,7 @@ class _TruckCard extends StatelessWidget {
     final address = data['operatingAddress'] as String? ?? '';
 
     return Container(
-      width: double.infinity,
+      width: 260,
       decoration: BoxDecoration(
         color: AppColors.white,
         borderRadius: BorderRadius.circular(20),
@@ -798,12 +798,12 @@ class _TruckCard extends StatelessWidget {
             borderRadius:
                 const BorderRadius.vertical(top: Radius.circular(18)),
             child: SizedBox(
-              height: 160,
+              height: 120,
               width: double.infinity,
               child: photoUrl.isNotEmpty
                   ? Image.network(
                       photoUrl,
-                      fit: BoxFit.cover,
+                      fit: BoxFit.contain,
                       errorBuilder: (_, _, _) => _bannerPlaceholder(types),
                     )
                   : _bannerPlaceholder(types),

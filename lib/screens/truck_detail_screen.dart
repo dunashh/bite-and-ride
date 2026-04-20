@@ -68,7 +68,10 @@ class _CustomerMenuScreenState extends State<CustomerMenuScreen> {
               _buildTruckInfo(),
               if (tabs.isNotEmpty)
                 Container(
-                  color: AppColors.white,
+                  decoration: const BoxDecoration(
+                    color: AppColors.white,
+                    borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+                  ),
                   padding: const EdgeInsets.symmetric(vertical: 10),
                   child: SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
@@ -333,12 +336,16 @@ class _CustomerMenuItemCard extends StatelessWidget {
             ClipRRect(
               borderRadius:
                   const BorderRadius.vertical(top: Radius.circular(14)),
-              child: Image.network(
-                imageUrl,
+              child: SizedBox(
                 height: 150,
                 width: double.infinity,
-                fit: BoxFit.cover,
-                errorBuilder: (_, _, _) => const SizedBox(),
+                child: Image.network(
+                  imageUrl,
+                  height: 150,
+                  width: double.infinity,
+                  fit: BoxFit.contain,
+                  errorBuilder: (_, _, _) => const SizedBox(),
+                ),
               ),
             ),
           Padding(
@@ -1099,14 +1106,19 @@ class _MenuItemCard extends StatelessWidget {
             borderRadius:
                 const BorderRadius.vertical(top: Radius.circular(14)),
             child: item.imagePath != null
-                ? Image.asset(
-                    item.imagePath!,
-                    height: 150,
+                ? Container(
+                    height: 110,
                     width: double.infinity,
-                    fit: BoxFit.cover,
+                    color: AppColors.background,
+                    child: Image.asset(
+                      item.imagePath!,
+                      height: 110,
+                      width: double.infinity,
+                      fit: BoxFit.contain,
+                    ),
                   )
                 : Container(
-                    height: 150,
+                    height: 110,
                     color: const Color(0xFFE87040),
                     child: Center(
                       child: Icon(

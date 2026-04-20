@@ -10,6 +10,7 @@ class CustomerNotif {
     String? ownerId,
     String? truckName,
     String? truckPhotoUrl,
+    String? contactMessageId,
   }) async {
     final customerDoc = await FirebaseFirestore.instance
         .collection('customers')
@@ -37,6 +38,7 @@ class CustomerNotif {
       'ownerId': ownerId,
       'truckName': truckName,
       'truckPhotoUrl': truckPhotoUrl,
+      'contactMessageId': contactMessageId,
     });
   }
 }

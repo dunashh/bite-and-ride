@@ -6,6 +6,7 @@ import 'admin_subscriptions_tab.dart';
 import 'admin_violations_tab.dart';
 import 'admin_ads_tab.dart';
 import 'admin_accounts_tab.dart';
+import 'admin_support_tab.dart';
 
 class AdminMainScreen extends StatefulWidget {
   const AdminMainScreen({super.key});
@@ -81,6 +82,7 @@ class _AdminMainScreenState extends State<AdminMainScreen> {
           const AdminViolationsTab(),
           const AdminAdsTab(),
           const AdminAccountsTab(),
+          const AdminSupportTab(),
         ],
       ),
       bottomNavigationBar: Container(
@@ -130,6 +132,11 @@ class _AdminMainScreenState extends State<AdminMainScreen> {
               icon: Icon(Icons.group_outlined),
               activeIcon: Icon(Icons.group),
               label: 'Users',
+            ),
+            BottomNavigationBarItem(
+              icon: Icon(Icons.headset_mic_outlined),
+              activeIcon: Icon(Icons.headset_mic),
+              label: 'Support',
             ),
           ],
         ),

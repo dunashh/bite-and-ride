@@ -32,7 +32,7 @@ class _OwnerNotificationsScreenState
     _markAllRead();
   }
 
-  Future<void> _handleTap(String type, String? bookingId) async {
+  Future<void> _handleTap(String type, String? bookingId, {String? contactMessageId}) async {
     switch (type) {
       case 'booking_request':
       case 'booking_paid':
@@ -81,6 +81,17 @@ class _OwnerNotificationsScreenState
         Navigator.pop(context);
         Navigator.push(context,
             MaterialPageRoute(builder: (_) => const OwnerSubscriptionScreen()));
+        break;
+      case 'support_reply':
+        if (contactMessageId != null) {
+          final doc = await FirebaseFirestore.instance
+              .collection('contact_messages')
+              .doc(contactMessageId)
+              .get();
+          if (doc.exists && mounted) {
+            _showSupportReplySheet(doc.data() as Map<String, dynamic>);
+          }
+        }
         break;
       default:
         break;
@@ -177,13 +188,83 @@ class _OwnerNotificationsScreenState
                         time: _formatTime(d['issuedAt']),
                         isViolation: type == 'violation',
                         onDismiss: () => doc.reference.update({'isDismissed': true}),
-                        onTap: _isNavigable(type) ? () => _handleTap(type, d['bookingId'] as String?) : null,
+                        onTap: _isNavigable(type) ? () => _handleTap(type, d['bookingId'] as String?, contactMessageId: d['contactMessageId'] as String?) : null,
                       ),
                     );
                   }).toList(),
                 );
               },
             ),
+    );
+  }
+
+  void _showSupportReplySheet(Map<String, dynamic> data) {
+    final reply = data['adminReply'] as String? ?? '';
+    final subject = data['subject'] as String? ?? '';
+    final message = data['message'] as String? ?? '';
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => DraggableScrollableSheet(
+        initialChildSize: 0.6,
+        maxChildSize: 0.92,
+        minChildSize: 0.4,
+        builder: (_, controller) => Container(
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          ),
+          child: ListView(
+            controller: controller,
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+            children: [
+              Center(
+                child: Container(
+                  width: 40, height: 4,
+                  decoration: BoxDecoration(
+                    color: Colors.grey[300],
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 20),
+              const Text('Support Reply',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: AppColors.titleDark)),
+              const SizedBox(height: 16),
+              const Text('Your message:', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.textGray)),
+              const SizedBox(height: 6),
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: AppColors.background,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(subject, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.titleDark)),
+                    const SizedBox(height: 4),
+                    Text(message, style: const TextStyle(fontSize: 13, color: AppColors.textGray, height: 1.5)),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 20),
+              const Text('Admin reply:', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.textGray)),
+              const SizedBox(height: 6),
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFFF3EC),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: const Color(0xFFE87B3A).withValues(alpha: 0.3)),
+                ),
+                child: Text(reply, style: const TextStyle(fontSize: 14, color: AppColors.titleDark, height: 1.6)),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -200,6 +281,7 @@ class _OwnerNotificationsScreenState
       case 'subscription':      return Icons.credit_card_outlined;
       case 'violation':         return Icons.gavel_rounded;
       case 'admin_broadcast':   return Icons.campaign_outlined;
+      case 'support_reply':     return Icons.headset_mic_outlined;
       default:                  return Icons.notifications_outlined;
     }
   }
@@ -214,6 +296,7 @@ class _OwnerNotificationsScreenState
       case 'subscription':      return 'Subscription';
       case 'violation':         return 'Violation';
       case 'admin_broadcast':   return 'Announcement';
+      case 'support_reply':     return 'Support Reply';
       default:                  return 'Notice';
     }
   }
