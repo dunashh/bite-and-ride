@@ -61,6 +61,16 @@ class AdminDashboardTab extends StatelessWidget {
             buttonLabel: 'Manage Accounts',
             onTap: () => onNavigate(4),
           ),
+          const SizedBox(height: 14),
+          _DashCard(
+            iconData: Icons.headset_mic_outlined,
+            iconColor: AppColors.sageDark,
+            title: 'Support Messages',
+            description:
+                'View and respond to support messages from customers and owners.',
+            buttonLabel: 'Manage Support',
+            onTap: () => onNavigate(5),
+          ),
         ],
       ),
     );

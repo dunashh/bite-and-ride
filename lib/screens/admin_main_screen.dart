@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import '../theme/app_colors.dart';
-import 'admin_login_screen.dart';
+import 'welcome_screen.dart';
 import 'admin_dashboard_tab.dart';
 import 'admin_subscriptions_tab.dart';
 import 'admin_violations_tab.dart';
@@ -29,6 +30,7 @@ class _AdminMainScreenState extends State<AdminMainScreen> {
       appBar: AppBar(
         backgroundColor: AppColors.adminBg,
         elevation: 0,
+        scrolledUnderElevation: 0,
         automaticallyImplyLeading: false,
         titleSpacing: 16,
         title: Row(
@@ -64,12 +66,16 @@ class _AdminMainScreenState extends State<AdminMainScreen> {
           IconButton(
             icon: const Icon(Icons.logout,
                 color: AppColors.adminOrange, size: 22),
-            onPressed: () => Navigator.pushAndRemoveUntil(
-              context,
-              MaterialPageRoute(
-                  builder: (_) => const AdminLoginScreen()),
-              (_) => false,
-            ),
+            onPressed: () async {
+              await FirebaseAuth.instance.signOut();
+              if (context.mounted) {
+                Navigator.pushAndRemoveUntil(
+                  context,
+                  MaterialPageRoute(builder: (_) => const WelcomeScreen()),
+                  (_) => false,
+                );
+              }
+            },
           ),
           const SizedBox(width: 4),
         ],

@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import '../theme/app_colors.dart';
@@ -84,10 +85,83 @@ class _OwnerLoginPageState extends State<OwnerLoginPage>
     setState(() => _isLoading = true);
 
     try {
-      await FirebaseAuth.instance.signInWithEmailAndPassword(
+      final cred = await FirebaseAuth.instance.signInWithEmailAndPassword(
         email: email,
         password: password,
       );
+
+      final uid = cred.user!.uid;
+      final ownerDoc = await FirebaseFirestore.instance.collection('owners').doc(uid).get();
+
+      if (!ownerDoc.exists) {
+        await FirebaseAuth.instance.signOut();
+        if (!mounted) return;
+        _showError('This account has been terminated by the Admin.');
+        setState(() => _isLoading = false);
+        return;
+      }
+
+      final data = ownerDoc.data() ?? {};
+      final isSuspended = data['isSuspended'] as bool? ?? false;
+
+      if (isSuspended) {
+        final suspendedUntil = data['suspendedUntil'] as Timestamp?;
+        final isExpired = suspendedUntil != null && suspendedUntil.toDate().isBefore(DateTime.now());
+
+        if (isExpired) {
+          // Auto-lift expired suspension
+          await FirebaseFirestore.instance.collection('owners').doc(uid).update({
+            'isSuspended': false,
+            'suspendedUntil': FieldValue.delete(),
+            'suspensionReason': FieldValue.delete(),
+            'suspensionDuration': FieldValue.delete(),
+          });
+        } else {
+          await FirebaseAuth.instance.signOut();
+          if (!mounted) return;
+          final reason = data['suspensionReason'] as String? ?? 'Violation of platform policies.';
+          final duration = data['suspensionDuration'] as String? ?? 'Permanent';
+          final until = suspendedUntil != null
+              ? 'Until: ${suspendedUntil.toDate().day}/${suspendedUntil.toDate().month}/${suspendedUntil.toDate().year}'
+              : 'Permanently suspended';
+          showDialog(
+            context: context,
+            barrierDismissible: false,
+            builder: (_) => AlertDialog(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              title: const Row(
+                children: [
+                  Icon(Icons.block, color: Colors.red, size: 22),
+                  SizedBox(width: 8),
+                  Text('Account Suspended', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: Colors.red)),
+                ],
+              ),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Your account has been suspended by the Bite & Ride team.',
+                      style: TextStyle(fontSize: 13, color: AppColors.textGray)),
+                  const SizedBox(height: 12),
+                  Text('Reason: $reason', style: const TextStyle(fontSize: 13, color: AppColors.titleDark)),
+                  const SizedBox(height: 6),
+                  Text('Duration: $duration', style: const TextStyle(fontSize: 13, color: AppColors.titleDark)),
+                  const SizedBox(height: 6),
+                  Text(until, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Colors.red)),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('OK', style: TextStyle(color: AppColors.sageDark, fontWeight: FontWeight.w700)),
+                ),
+              ],
+            ),
+          );
+          setState(() => _isLoading = false);
+          return;
+        }
+      }
 
       if (!mounted) return;
       Navigator.pushAndRemoveUntil(

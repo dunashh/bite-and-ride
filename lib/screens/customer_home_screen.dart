@@ -3,6 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../theme/app_colors.dart';
 import '../services/gemini_recommendation_service.dart';
 import 'truck_detail_screen.dart';
@@ -339,6 +340,7 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
                 truckName: data['foodTruckName'] as String? ?? 'Food Truck',
                 truckPhotoUrl: data['photoUrl'] as String? ?? '',
                 truckTypes: types,
+                phone: data['phone'] as String? ?? '',
               ),
             ),
           ),
@@ -682,6 +684,7 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
                                   data['foodTruckName'] as String? ?? 'Food Truck',
                               truckPhotoUrl: data['photoUrl'] as String? ?? '',
                               truckTypes: types,
+                              phone: data['phone'] as String? ?? '',
                             ),
                           ),
                         ),
@@ -771,6 +774,7 @@ class _TruckCard extends StatelessWidget {
     final photoUrl = data['photoUrl'] as String? ?? '';
     final types = List<String>.from(data['truckTypes'] as List? ?? []);
     final address = data['operatingAddress'] as String? ?? '';
+    final phone = data['phone'] as String? ?? '';
 
     return Container(
       width: 260,
@@ -879,6 +883,33 @@ class _TruckCard extends StatelessWidget {
                         ),
                       ),
                     ],
+                  ),
+                ],
+                if (phone.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  GestureDetector(
+                    onTap: () async {
+                      final number = phone.replaceAll(RegExp(r'[^0-9]'), '');
+                      final uri = Uri.parse('https://wa.me/$number');
+                      if (await canLaunchUrl(uri)) launchUrl(uri, mode: LaunchMode.externalApplication);
+                    },
+                    child: Row(
+                      children: [
+                        Image.asset(
+                          'assets/images/whatsapp-icon.png',
+                          width: 16,
+                          height: 16,
+                        ),
+                        const SizedBox(width: 5),
+                        Text(
+                          phone,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: AppColors.textGray,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ],
                 const SizedBox(height: 10),

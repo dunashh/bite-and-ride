@@ -47,6 +47,8 @@ dependencies:
   firebase_ai: ^2.0.0
   flutter_local_notifications: ^18.0.1
   timezone: ^0.9.4
+  firebase_storage: ^12.0.0
+  image_picker: ^1.1.2
 
 dev_dependencies:
   flutter_test:
@@ -71,6 +73,7 @@ flutter:
   uses-material-design: true
 
   assets:
+    - assets/images/whatsapp-icon.png
     - assets/images/logo.png
     - assets/images/logo.jpg
     - assets/images/map_placeholder.png

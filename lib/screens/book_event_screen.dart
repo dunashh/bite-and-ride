@@ -1,5 +1,6 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_ai/firebase_ai.dart';
 import 'package:flutter/material.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import '../theme/app_colors.dart';
@@ -198,6 +199,352 @@ class _BookEventScreenState extends State<BookEventScreen> {
     } finally {
       if (mounted) setState(() => _isSubmitting = false);
     }
+  }
+
+  Widget _renderBoldText(String text) {
+    final spans = <TextSpan>[];
+    final parts = text.split('**');
+    for (int i = 0; i < parts.length; i++) {
+      if (parts[i].isEmpty) continue;
+      spans.add(TextSpan(
+        text: parts[i],
+        style: TextStyle(
+          fontSize: 13,
+          color: AppColors.titleDark,
+          height: 1.6,
+          fontWeight: i.isOdd ? FontWeight.w700 : FontWeight.normal,
+        ),
+      ));
+    }
+    return RichText(text: TextSpan(children: spans));
+  }
+
+  Future<void> _showAiAssistant() async {
+    final inputCtrl = TextEditingController();
+    final scrollCtrl = ScrollController();
+    final List<Map<String, String>> messages = [];
+    bool loading = false;
+
+    // Fetch menu items
+    List<Map<String, dynamic>> menuItems = [];
+    try {
+      final snap = await FirebaseFirestore.instance
+          .collection('owners')
+          .doc(widget.ownerId)
+          .collection('menu')
+          .get();
+      menuItems = snap.docs.map((d) => d.data()).toList();
+    } catch (_) {}
+
+    if (!mounted) return;
+
+    // Build system context once — reused in every message
+    final menuText = menuItems.isEmpty
+        ? 'No menu items available.'
+        : menuItems
+            .map((item) =>
+                '- ${item['name']} (${item['category'] ?? 'General'}) — SAR ${item['price']}')
+            .join('\n');
+    final eventType = _eventTypeController.text.trim();
+    final eventDate = _dateController.text;
+    final startTime = _startTime != null ? _formatTime(_startTime!) : '';
+    final endTime = _endTime != null ? _formatTime(_endTime!) : '';
+    final systemContext =
+        'You are a helpful food event assistant for a food truck called "${widget.restaurantName}".\n\n'
+        'The food truck\'s menu:\n$menuText\n\n'
+        'Event details:\n'
+        '- Event type: ${eventType.isNotEmpty ? eventType : "Not specified"}\n'
+        '- Date: ${eventDate.isNotEmpty ? eventDate : "Not specified"}\n'
+        '- Time: ${startTime.isNotEmpty ? "$startTime – $endTime" : "Not specified"}\n'
+        '- Location: ${_pickedAddress.isNotEmpty ? _pickedAddress : "Not specified"}\n'
+        '- Number of guests: $_guestCount\n\n'
+        'Answer questions based only on the menu and event details above. '
+        'Be friendly and concise. Keep each reply under 120 words.';
+
+    // Start a chat session so the AI remembers previous messages
+    final chat = FirebaseAI.googleAI()
+        .generativeModel(model: 'gemini-2.5-flash')
+        .startChat(history: [
+      Content.text(systemContext),
+    ]);
+
+    void scrollToBottom() {
+      Future.delayed(const Duration(milliseconds: 100), () {
+        if (scrollCtrl.hasClients) {
+          scrollCtrl.animateTo(
+            scrollCtrl.position.maxScrollExtent,
+            duration: const Duration(milliseconds: 300),
+            curve: Curves.easeOut,
+          );
+        }
+      });
+    }
+
+    await showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setSheet) {
+            Future<void> sendMessage() async {
+              final query = inputCtrl.text.trim();
+              if (query.isEmpty || loading) return;
+
+              setSheet(() {
+                messages.add({'role': 'user', 'text': query});
+                loading = true;
+              });
+              inputCtrl.clear();
+              scrollToBottom();
+
+              try {
+                final response = await chat.sendMessage(Content.text(query));
+                setSheet(() {
+                  messages.add({
+                    'role': 'ai',
+                    'text': response.text ?? 'No response received.',
+                  });
+                  loading = false;
+                });
+                scrollToBottom();
+              } catch (_) {
+                setSheet(() {
+                  messages.add({
+                    'role': 'ai',
+                    'text': 'Something went wrong. Please try again.',
+                  });
+                  loading = false;
+                });
+                scrollToBottom();
+              }
+            }
+
+            return Padding(
+              padding: EdgeInsets.only(
+                  bottom: MediaQuery.of(ctx).viewInsets.bottom),
+              child: Container(
+                height: MediaQuery.of(ctx).size.height * 0.75,
+                decoration: const BoxDecoration(
+                  color: Colors.white,
+                  borderRadius:
+                      BorderRadius.vertical(top: Radius.circular(24)),
+                ),
+                child: Column(
+                  children: [
+                    // Handle bar
+                    const SizedBox(height: 12),
+                    Container(
+                      width: 40,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: Colors.grey[300],
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    // Header
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      child: Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(
+                              color: _orange.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Icon(Icons.auto_awesome,
+                                color: _orange, size: 20),
+                          ),
+                          const SizedBox(width: 10),
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'AI Menu Assistant',
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppColors.titleDark,
+                                ),
+                              ),
+                              Text(
+                                'Ask anything about the menu',
+                                style: TextStyle(
+                                    fontSize: 11, color: AppColors.textGray),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    const Divider(height: 1),
+                    // Messages
+                    Expanded(
+                      child: messages.isEmpty
+                          ? Center(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(Icons.chat_bubble_outline,
+                                      size: 40,
+                                      color: Colors.grey[300]),
+                                  const SizedBox(height: 10),
+                                  Text(
+                                    'Ask about the menu!\ne.g. "What\'s good for kids?"',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                        fontSize: 13,
+                                        color: AppColors.textGray),
+                                  ),
+                                ],
+                              ),
+                            )
+                          : ListView.builder(
+                              controller: scrollCtrl,
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 16, vertical: 12),
+                              itemCount:
+                                  messages.length + (loading ? 1 : 0),
+                              itemBuilder: (_, i) {
+                                if (i == messages.length && loading) {
+                                  return Align(
+                                    alignment: Alignment.centerLeft,
+                                    child: Container(
+                                      margin: const EdgeInsets.only(
+                                          top: 8, bottom: 4),
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 14, vertical: 10),
+                                      decoration: BoxDecoration(
+                                        color: AppColors.sageDark
+                                            .withValues(alpha: 0.08),
+                                        borderRadius:
+                                            BorderRadius.circular(14),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          SizedBox(
+                                            width: 14,
+                                            height: 14,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                              color: AppColors.sageDark,
+                                            ),
+                                          ),
+                                          const SizedBox(width: 8),
+                                          Text('Thinking...',
+                                              style: TextStyle(
+                                                  fontSize: 12,
+                                                  color: AppColors.sageDark)),
+                                        ],
+                                      ),
+                                    ),
+                                  );
+                                }
+                                final msg = messages[i];
+                                final isUser = msg['role'] == 'user';
+                                return Align(
+                                  alignment: isUser
+                                      ? Alignment.centerRight
+                                      : Alignment.centerLeft,
+                                  child: Container(
+                                    margin: const EdgeInsets.symmetric(
+                                        vertical: 4),
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 14, vertical: 10),
+                                    constraints: BoxConstraints(
+                                      maxWidth: MediaQuery.of(ctx).size.width * 0.75,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: isUser
+                                          ? _orange
+                                          : AppColors.sageDark
+                                              .withValues(alpha: 0.08),
+                                      borderRadius: BorderRadius.only(
+                                        topLeft: const Radius.circular(14),
+                                        topRight: const Radius.circular(14),
+                                        bottomLeft: Radius.circular(
+                                            isUser ? 14 : 2),
+                                        bottomRight: Radius.circular(
+                                            isUser ? 2 : 14),
+                                      ),
+                                    ),
+                                    child: isUser
+                                        ? Text(
+                                            msg['text']!,
+                                            style: const TextStyle(
+                                                fontSize: 13,
+                                                color: Colors.white,
+                                                height: 1.5),
+                                          )
+                                        : _renderBoldText(msg['text']!),
+                                  ),
+                                );
+                              },
+                            ),
+                    ),
+                    // Input row
+                    const Divider(height: 1),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 10, 12, 16),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Container(
+                              decoration: BoxDecoration(
+                                color: AppColors.background,
+                                borderRadius: BorderRadius.circular(24),
+                                border: Border.all(
+                                    color: AppColors.inputBorder,
+                                    width: 1.2),
+                              ),
+                              child: TextField(
+                                controller: inputCtrl,
+                                maxLines: null,
+                                textInputAction: TextInputAction.send,
+                                onSubmitted: (_) => sendMessage(),
+                                decoration: InputDecoration(
+                                  hintText: 'Ask about the menu...',
+                                  hintStyle: TextStyle(
+                                      color: AppColors.placeholder,
+                                      fontSize: 13),
+                                  border: InputBorder.none,
+                                  contentPadding:
+                                      const EdgeInsets.symmetric(
+                                          horizontal: 16, vertical: 10),
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          GestureDetector(
+                            onTap: sendMessage,
+                            child: Container(
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: loading
+                                    ? Colors.grey[300]
+                                    : _orange,
+                                shape: BoxShape.circle,
+                              ),
+                              child: Icon(Icons.send_rounded,
+                                  color: Colors.white, size: 18),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
   }
 
   @override
@@ -536,6 +883,59 @@ class _BookEventScreenState extends State<BookEventScreen> {
                                 color: _orange, size: 26),
                           ),
                         ],
+                      ),
+                      const SizedBox(height: 14),
+
+                      // AI Menu Assistant Banner
+                      GestureDetector(
+                        onTap: _showAiAssistant,
+                        child: Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 14, vertical: 12),
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              colors: [
+                                _orange.withValues(alpha: 0.08),
+                                AppColors.sageDark.withValues(alpha: 0.08),
+                              ],
+                            ),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                                color: _orange.withValues(alpha: 0.3)),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(Icons.auto_awesome,
+                                  color: _orange, size: 20),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'AI Menu Assistant',
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w700,
+                                        color: AppColors.titleDark,
+                                      ),
+                                    ),
+                                    Text(
+                                      'Not sure what to order? Ask AI for suggestions based on your event.',
+                                      style: TextStyle(
+                                          fontSize: 11,
+                                          color: AppColors.textGray),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Icon(Icons.chevron_right,
+                                  color: _orange, size: 20),
+                            ],
+                          ),
+                        ),
                       ),
                       const SizedBox(height: 16),
 

@@ -16,9 +16,18 @@ class _AdminViolationsTabState extends State<AdminViolationsTab> {
   // form state
   Map<String, dynamic>? _selectedOwner; // {uid, fullName, email, foodTruckName}
   String? _selectedType;
+  String? _selectedDuration; // only for Suspension
   final _descCtrl = TextEditingController();
   bool _submitting = false;
   bool _sent = false;
+
+  final List<String> _suspensionDurations = [
+    '1 Week',
+    '2 Weeks',
+    '1 Month',
+    '3 Months',
+    'Permanent',
+  ];
 
   // loaded owners
   List<Map<String, dynamic>> _owners = [];
@@ -29,7 +38,6 @@ class _AdminViolationsTabState extends State<AdminViolationsTab> {
     'Content Violation',
     'Late Deliveries',
     'Fake Reviews',
-    'Policy Breach',
     'Suspension',
   ];
 
@@ -63,17 +71,44 @@ class _AdminViolationsTabState extends State<AdminViolationsTab> {
     }
   }
 
+  DateTime? _suspendedUntilDate(String duration) {
+    final now = DateTime.now();
+    switch (duration) {
+      case '1 Week':   return now.add(const Duration(days: 7));
+      case '2 Weeks':  return now.add(const Duration(days: 14));
+      case '1 Month':  return DateTime(now.year, now.month + 1, now.day);
+      case '3 Months': return DateTime(now.year, now.month + 3, now.day);
+      case 'Permanent': return null;
+      default: return null;
+    }
+  }
+
   Future<void> _submit() async {
-    final owner = _selectedOwner;
-    final type  = _selectedType;
-    final desc  = _descCtrl.text.trim();
+    final owner    = _selectedOwner;
+    final type     = _selectedType;
+    final desc     = _descCtrl.text.trim();
+    final duration = _selectedDuration;
     if (owner == null || type == null || desc.isEmpty) return;
+    if (type == 'Suspension' && duration == null) return;
 
     setState(() => _submitting = true);
 
     final adminUid = FirebaseAuth.instance.currentUser?.uid ?? '';
-
     final now = Timestamp.now();
+
+    // If suspension, update the owner doc
+    if (type == 'Suspension') {
+      final suspendedUntil = _suspendedUntilDate(duration!);
+      await _db.collection('owners').doc(owner['uid'] as String).update({
+        'isSuspended':     true,
+        'suspensionReason': desc,
+        'suspensionDuration': duration,
+        if (suspendedUntil != null)
+          'suspendedUntil': Timestamp.fromDate(suspendedUntil)
+        else
+          'suspendedUntil': null,
+      });
+    }
 
     await _db.collection('violations').add({
       'ownerId':        owner['uid'],
@@ -85,6 +120,7 @@ class _AdminViolationsTabState extends State<AdminViolationsTab> {
       'issuedAt':       now,
       'issuedBy':       adminUid,
       'status':         'active',
+      if (type == 'Suspension') 'suspensionDuration': duration,
     });
 
     await _db
@@ -93,7 +129,6 @@ class _AdminViolationsTabState extends State<AdminViolationsTab> {
         .collection('items')
         .add({
       'type':          'violation',
-      'category':      'Violation Notice',
       'title':         'Violation: $type',
       'body':          desc,
       'issuedAt':      now,
@@ -105,8 +140,9 @@ class _AdminViolationsTabState extends State<AdminViolationsTab> {
       setState(() {
         _submitting = false;
         _sent = true;
-        _selectedOwner = null;
-        _selectedType  = null;
+        _selectedOwner   = null;
+        _selectedType    = null;
+        _selectedDuration = null;
         _descCtrl.clear();
       });
       await Future.delayed(const Duration(seconds: 3));
@@ -234,8 +270,29 @@ InputDecoration _fieldDeco(String hint) {
                   items: _types
                       .map((t) => DropdownMenuItem(value: t, child: Text(t)))
                       .toList(),
-                  onChanged: (v) => setState(() => _selectedType = v),
+                  onChanged: (v) => setState(() {
+                    _selectedType = v;
+                    _selectedDuration = null;
+                  }),
                 ),
+
+                if (_selectedType == 'Suspension') ...[
+                  const SizedBox(height: 16),
+                  const Text('Suspension Duration',
+                      style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.titleDark)),
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<String>(
+                    initialValue: _selectedDuration,
+                    decoration: _fieldDeco('Select duration...'),
+                    items: _suspensionDurations
+                        .map((d) => DropdownMenuItem(value: d, child: Text(d)))
+                        .toList(),
+                    onChanged: (v) => setState(() => _selectedDuration = v),
+                  ),
+                ],
                 const SizedBox(height: 16),
 
                 // Description
@@ -382,7 +439,6 @@ class _ViolationCard extends StatelessWidget {
     switch (data['violationType'] as String? ?? '') {
       case 'Suspension':       return Colors.red;
       case 'Warning':          return const Color(0xFFF5A320);
-      case 'Policy Breach':    return Colors.deepOrange;
       default:                 return AppColors.adminOrange;
     }
   }
@@ -455,6 +511,14 @@ class _ViolationCard extends StatelessWidget {
             'Issued: ${_formatDate(data['issuedAt'])}',
             style: const TextStyle(fontSize: 11, color: AppColors.textGray),
           ),
+          if ((data['suspensionDuration'] as String?) != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                'Duration: ${data['suspensionDuration']}',
+                style: const TextStyle(fontSize: 11, color: Colors.red, fontWeight: FontWeight.w600),
+              ),
+            ),
         ],
       ),
     );

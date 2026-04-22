@@ -11,6 +11,10 @@ class CustomerNotif {
     String? truckName,
     String? truckPhotoUrl,
     String? contactMessageId,
+    String? eventDate,
+    String? location,
+    String? imageUrl,
+    String? subtitle,
   }) async {
     final customerDoc = await FirebaseFirestore.instance
         .collection('customers')
@@ -34,11 +38,15 @@ class CustomerNotif {
       'isRead': false,
       'isDismissed': false,
       'issuedAt': FieldValue.serverTimestamp(),
-      'bookingId': bookingId,
-      'ownerId': ownerId,
-      'truckName': truckName,
-      'truckPhotoUrl': truckPhotoUrl,
-      'contactMessageId': contactMessageId,
+      'bookingId': ?bookingId,
+      'ownerId': ?ownerId,
+      'truckName': ?truckName,
+      'truckPhotoUrl': ?truckPhotoUrl,
+      'contactMessageId': ?contactMessageId,
+      'eventDate': ?eventDate,
+      'location': ?location,
+      'imageUrl': ?imageUrl,
+      'subtitle': ?subtitle,
     });
   }
 }

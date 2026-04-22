@@ -100,12 +100,18 @@ class _MapScreenState extends State<MapScreen> {
 
   Future<void> _loadTrucks() async {
     try {
+      final menuSnap = await FirebaseFirestore.instance
+          .collectionGroup('menu')
+          .get();
+      final ownersWithMenu = menuSnap.docs.map((d) => d.reference.parent.parent!.id).toSet();
+
       final snapshot = await FirebaseFirestore.instance
           .collection('owners')
           .get();
 
       final trucks = <_TruckPin>[];
       for (final doc in snapshot.docs) {
+        if (!ownersWithMenu.contains(doc.id)) continue;
         final data = doc.data();
 
         double? lat = (data['latitude'] as num?)?.toDouble();

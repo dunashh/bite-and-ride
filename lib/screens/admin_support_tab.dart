@@ -49,7 +49,7 @@ class AdminSupportTab extends StatelessWidget {
                   return ListView.separated(
                     padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
                     itemCount: docs.length,
-                    separatorBuilder: (_, __) => const SizedBox(height: 12),
+                    separatorBuilder: (_, _) => const SizedBox(height: 12),
                     itemBuilder: (context, i) {
                       final data =
                           docs[i].data() as Map<String, dynamic>;
@@ -57,10 +57,15 @@ class AdminSupportTab extends StatelessWidget {
                       final status =
                           data['status'] as String? ?? 'unread';
                       final isUnread = status == 'unread';
+                      final isFollowUp = status == 'follow_up';
                       final ts = data['createdAt'] as Timestamp?;
                       final date = ts != null
                           ? _formatDate(ts.toDate())
                           : '';
+
+                      final highlightColor = isFollowUp
+                          ? AppColors.sageDark
+                          : AppColors.adminOrange;
 
                       return GestureDetector(
                         onTap: () =>
@@ -70,10 +75,9 @@ class AdminSupportTab extends StatelessWidget {
                           decoration: BoxDecoration(
                             color: Colors.white,
                             borderRadius: BorderRadius.circular(14),
-                            border: isUnread
+                            border: (isUnread || isFollowUp)
                                 ? Border.all(
-                                    color: AppColors.adminOrange
-                                        .withValues(alpha: 0.5),
+                                    color: highlightColor.withValues(alpha: 0.5),
                                     width: 1.5)
                                 : null,
                             boxShadow: [
@@ -92,17 +96,16 @@ class AdminSupportTab extends StatelessWidget {
                                 width: 40,
                                 height: 40,
                                 decoration: BoxDecoration(
-                                  color: isUnread
-                                      ? AppColors.adminOrange
-                                          .withValues(alpha: 0.12)
+                                  color: (isUnread || isFollowUp)
+                                      ? highlightColor.withValues(alpha: 0.12)
                                       : AppColors.adminBg,
                                   shape: BoxShape.circle,
                                 ),
                                 child: Icon(
-                                  Icons.mail_outline,
+                                  isFollowUp ? Icons.reply : Icons.mail_outline,
                                   size: 20,
-                                  color: isUnread
-                                      ? AppColors.adminOrange
+                                  color: (isUnread || isFollowUp)
+                                      ? highlightColor
                                       : AppColors.iconGray,
                                 ),
                               ),
@@ -119,7 +122,7 @@ class AdminSupportTab extends StatelessWidget {
                                             data['name'] ?? 'Unknown',
                                             style: TextStyle(
                                               fontSize: 14,
-                                              fontWeight: isUnread
+                                              fontWeight: (isUnread || isFollowUp)
                                                   ? FontWeight.w700
                                                   : FontWeight.w600,
                                               color: AppColors.titleDark,
@@ -140,7 +143,7 @@ class AdminSupportTab extends StatelessWidget {
                                       data['subject'] ?? '',
                                       style: TextStyle(
                                         fontSize: 13,
-                                        fontWeight: isUnread
+                                        fontWeight: (isUnread || isFollowUp)
                                             ? FontWeight.w600
                                             : FontWeight.w400,
                                         color: AppColors.titleDark,
@@ -149,26 +152,36 @@ class AdminSupportTab extends StatelessWidget {
                                       overflow: TextOverflow.ellipsis,
                                     ),
                                     const SizedBox(height: 2),
-                                    Text(
-                                      data['message'] ?? '',
-                                      style: const TextStyle(
-                                        fontSize: 12,
-                                        color: AppColors.textGray,
+                                    if (isFollowUp)
+                                      Text(
+                                        'New follow-up from user',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          color: AppColors.sageDark,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      )
+                                    else
+                                      Text(
+                                        data['message'] ?? '',
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          color: AppColors.textGray,
+                                        ),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
                                       ),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
                                   ],
                                 ),
                               ),
-                              if (isUnread)
+                              if (isUnread || isFollowUp)
                                 Container(
                                   width: 8,
                                   height: 8,
                                   margin: const EdgeInsets.only(
                                       left: 8, top: 4),
-                                  decoration: const BoxDecoration(
-                                    color: AppColors.adminOrange,
+                                  decoration: BoxDecoration(
+                                    color: highlightColor,
                                     shape: BoxShape.circle,
                                   ),
                                 ),
@@ -206,32 +219,6 @@ class AdminSupportTab extends StatelessWidget {
         data: data,
         date: date,
       ),
-    );
-  }
-
-  Widget _detailRow(IconData icon, String label, String value) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Icon(icon, size: 18, color: AppColors.adminOrange),
-        const SizedBox(width: 10),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(label,
-                style: const TextStyle(
-                    fontSize: 11, color: AppColors.textGray)),
-            Text(
-              value,
-              style: const TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-                color: AppColors.titleDark,
-              ),
-            ),
-          ],
-        ),
-      ],
     );
   }
 
@@ -285,46 +272,57 @@ class _MessageSheetState extends State<_MessageSheet> {
     try {
       final uid = widget.data['uid'] as String?;
       final subject = widget.data['subject'] as String? ?? 'your message';
+      final now = Timestamp.now();
+      final adminMsg = {'sender': 'admin', 'text': reply, 'sentAt': now};
+      final existingMessages = widget.data['messages'] as List<dynamic>?;
 
-      // Save reply to the contact_message doc
-      await FirebaseFirestore.instance
-          .collection('contact_messages')
-          .doc(widget.docId)
-          .update({
+      Map<String, dynamic> updateData = {
         'adminReply': reply,
         'repliedAt': FieldValue.serverTimestamp(),
         'status': 'replied',
-      });
+      };
 
-      // Send notification to the user if uid is available
+      if (existingMessages == null) {
+        final createdAt = widget.data['createdAt'] as Timestamp? ?? now;
+        updateData['messages'] = [
+          {'sender': 'user', 'text': widget.data['message'] as String? ?? '', 'sentAt': createdAt},
+          adminMsg,
+        ];
+      } else {
+        updateData['messages'] = FieldValue.arrayUnion([adminMsg]);
+      }
+
+      await FirebaseFirestore.instance
+          .collection('contact_messages')
+          .doc(widget.docId)
+          .update(updateData);
+
+      // Update existing notification (mark unread) or create first one
       if (uid != null) {
-        // Try customer first, then owner
-        final customerDoc = await FirebaseFirestore.instance
-            .collection('customers')
+        final body = 'Bite & Ride team replied to your message about "$subject".';
+        final customerDoc = await FirebaseFirestore.instance.collection('customers').doc(uid).get();
+        final isCustomer = customerDoc.exists;
+        final collection = isCustomer ? 'customer_notifications' : 'owner_notifications';
+
+        final existing = await FirebaseFirestore.instance
+            .collection(collection)
             .doc(uid)
+            .collection('items')
+            .where('contactMessageId', isEqualTo: widget.docId)
+            .limit(1)
             .get();
 
-        if (customerDoc.exists) {
-          await CustomerNotif.send(
-            uid,
-            type: 'support_reply',
-            title: 'Support Reply',
-            body: 'Admin replied to your message about "$subject".',
-            contactMessageId: widget.docId,
-          );
+        if (existing.docs.isNotEmpty) {
+          await existing.docs.first.reference.update({
+            'isRead': false,
+            'issuedAt': FieldValue.serverTimestamp(),
+            'body': body,
+          });
         } else {
-          final ownerDoc = await FirebaseFirestore.instance
-              .collection('owners')
-              .doc(uid)
-              .get();
-          if (ownerDoc.exists) {
-            await OwnerNotif.send(
-              uid,
-              type: 'support_reply',
-              title: 'Support Reply',
-              body: 'Admin replied to your message about "$subject".',
-              contactMessageId: widget.docId,
-            );
+          if (isCustomer) {
+            await CustomerNotif.send(uid, type: 'support_reply', title: 'Support Reply', body: body, contactMessageId: widget.docId);
+          } else {
+            await OwnerNotif.send(uid, type: 'support_reply', title: 'Support Reply', body: body, contactMessageId: widget.docId);
           }
         }
       }
@@ -357,10 +355,24 @@ class _MessageSheetState extends State<_MessageSheet> {
     }
   }
 
+  List<Map<String, dynamic>> _buildThread() {
+    final messages = widget.data['messages'] as List<dynamic>?;
+    if (messages != null && messages.isNotEmpty) {
+      return messages.map((m) => Map<String, dynamic>.from(m as Map)).toList();
+    }
+    final thread = <Map<String, dynamic>>[
+      {'sender': 'user', 'text': widget.data['message'] as String? ?? ''},
+    ];
+    final adminReply = widget.data['adminReply'] as String?;
+    if (adminReply != null) {
+      thread.add({'sender': 'admin', 'text': adminReply});
+    }
+    return thread;
+  }
+
   @override
   Widget build(BuildContext context) {
-    final existingReply =
-        widget.data['adminReply'] as String?;
+    final thread = _buildThread();
 
     return DraggableScrollableSheet(
       initialChildSize: 0.75,
@@ -371,7 +383,10 @@ class _MessageSheetState extends State<_MessageSheet> {
           color: Colors.white,
           borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
         ),
-        child: ListView(
+        child: Scrollbar(
+          controller: controller,
+          thumbVisibility: true,
+          child: ListView(
           controller: controller,
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
           children: [
@@ -386,71 +401,50 @@ class _MessageSheetState extends State<_MessageSheet> {
               ),
             ),
             const SizedBox(height: 20),
-            _detailRow(Icons.person_outline, 'Name',
-                widget.data['name'] ?? '—'),
+            _detailRow(Icons.person_outline, 'Name', widget.data['name'] ?? '—'),
             const SizedBox(height: 14),
-            _detailRow(Icons.email_outlined, 'Email',
-                widget.data['email'] ?? '—'),
+            _detailRow(Icons.email_outlined, 'Email', widget.data['email'] ?? '—'),
             const SizedBox(height: 14),
-            _detailRow(Icons.subject, 'Subject',
-                widget.data['subject'] ?? '—'),
+            _detailRow(Icons.subject, 'Subject', widget.data['subject'] ?? '—'),
             const SizedBox(height: 14),
-            _detailRow(
-                Icons.calendar_today_outlined, 'Date', widget.date),
+            _detailRow(Icons.calendar_today_outlined, 'Date', widget.date),
             const Divider(height: 32),
-            const Text(
-              'Message',
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w700,
-                color: AppColors.titleDark,
-              ),
-            ),
-            const SizedBox(height: 10),
-            Text(
-              widget.data['message'] ?? '',
-              style: const TextStyle(
-                fontSize: 14,
-                color: AppColors.textGray,
-                height: 1.6,
-              ),
-            ),
-
-            // Show previous reply if exists
-            if (existingReply != null) ...[
-              const Divider(height: 32),
-              Row(
-                children: [
-                  const Icon(Icons.reply, size: 16,
-                      color: AppColors.adminOrange),
-                  const SizedBox(width: 6),
-                  const Text(
-                    'Previous Reply',
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.titleDark,
+            const Text('Thread', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.titleDark)),
+            const SizedBox(height: 12),
+            ...thread.map((msg) {
+              final isUser = msg['sender'] == 'user';
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 14),
+                child: Column(
+                  crossAxisAlignment: isUser ? CrossAxisAlignment.start : CrossAxisAlignment.end,
+                  children: [
+                    Text(
+                      isUser ? 'User' : 'You (Admin)',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: isUser ? AppColors.sageDark : AppColors.adminOrange,
+                      ),
                     ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: AppColors.adminOrange.withValues(alpha: 0.07),
-                  borderRadius: BorderRadius.circular(12),
+                    const SizedBox(height: 4),
+                    Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: isUser ? AppColors.adminBg : AppColors.adminOrange.withValues(alpha: 0.08),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: isUser
+                              ? AppColors.sageDark.withValues(alpha: 0.2)
+                              : AppColors.adminOrange.withValues(alpha: 0.3),
+                        ),
+                      ),
+                      child: Text(msg['text'] as String? ?? '',
+                          style: const TextStyle(fontSize: 14, color: AppColors.titleDark, height: 1.6)),
+                    ),
+                  ],
                 ),
-                child: Text(
-                  existingReply,
-                  style: const TextStyle(
-                    fontSize: 14,
-                    color: AppColors.titleDark,
-                    height: 1.6,
-                  ),
-                ),
-              ),
-            ],
+              );
+            }),
 
             const Divider(height: 32),
             const Text(
@@ -514,6 +508,7 @@ class _MessageSheetState extends State<_MessageSheet> {
               ),
             ),
           ],
+        ),
         ),
       ),
     );

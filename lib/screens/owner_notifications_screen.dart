@@ -89,7 +89,7 @@ class _OwnerNotificationsScreenState
               .doc(contactMessageId)
               .get();
           if (doc.exists && mounted) {
-            _showSupportReplySheet(doc.data() as Map<String, dynamic>);
+            _showSupportReplySheet(contactMessageId, doc.data() as Map<String, dynamic>);
           }
         }
         break;
@@ -187,6 +187,10 @@ class _OwnerNotificationsScreenState
                         body: d['body'] ?? '',
                         time: _formatTime(d['issuedAt']),
                         isViolation: type == 'violation',
+                        eventDate: d['eventDate'] as String?,
+                        location: d['location'] as String?,
+                        imageUrl: d['imageUrl'] as String?,
+                        subtitle: d['subtitle'] as String?,
                         onDismiss: () => doc.reference.update({'isDismissed': true}),
                         onTap: _isNavigable(type) ? () => _handleTap(type, d['bookingId'] as String?, contactMessageId: d['contactMessageId'] as String?) : null,
                       ),
@@ -198,73 +202,12 @@ class _OwnerNotificationsScreenState
     );
   }
 
-  void _showSupportReplySheet(Map<String, dynamic> data) {
-    final reply = data['adminReply'] as String? ?? '';
-    final subject = data['subject'] as String? ?? '';
-    final message = data['message'] as String? ?? '';
+  void _showSupportReplySheet(String docId, Map<String, dynamic> data) {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (_) => DraggableScrollableSheet(
-        initialChildSize: 0.6,
-        maxChildSize: 0.92,
-        minChildSize: 0.4,
-        builder: (_, controller) => Container(
-          decoration: const BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-          ),
-          child: ListView(
-            controller: controller,
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
-            children: [
-              Center(
-                child: Container(
-                  width: 40, height: 4,
-                  decoration: BoxDecoration(
-                    color: Colors.grey[300],
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 20),
-              const Text('Support Reply',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: AppColors.titleDark)),
-              const SizedBox(height: 16),
-              const Text('Your message:', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.textGray)),
-              const SizedBox(height: 6),
-              Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: AppColors.background,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(subject, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.titleDark)),
-                    const SizedBox(height: 4),
-                    Text(message, style: const TextStyle(fontSize: 13, color: AppColors.textGray, height: 1.5)),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 20),
-              const Text('Admin reply:', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.textGray)),
-              const SizedBox(height: 6),
-              Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFFF3EC),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: const Color(0xFFE87B3A).withValues(alpha: 0.3)),
-                ),
-                child: Text(reply, style: const TextStyle(fontSize: 14, color: AppColors.titleDark, height: 1.6)),
-              ),
-            ],
-          ),
-        ),
-      ),
+      builder: (_) => _SupportReplySheet(docId: docId, data: data),
     );
   }
 
@@ -302,6 +245,208 @@ class _OwnerNotificationsScreenState
   }
 }
 
+// ── Support reply sheet ───────────────────────────────────────────────────────
+
+class _SupportReplySheet extends StatefulWidget {
+  final String docId;
+  final Map<String, dynamic> data;
+
+  const _SupportReplySheet({required this.docId, required this.data});
+
+  @override
+  State<_SupportReplySheet> createState() => _SupportReplySheetState();
+}
+
+class _SupportReplySheetState extends State<_SupportReplySheet> {
+  final _ctrl = TextEditingController();
+  bool _sending = false;
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _sendFollowUp() async {
+    final text = _ctrl.text.trim();
+    if (text.isEmpty) return;
+    setState(() => _sending = true);
+    try {
+      final now = Timestamp.now();
+      final userMsg = {'sender': 'user', 'text': text, 'sentAt': now};
+      final existingMessages = widget.data['messages'] as List<dynamic>?;
+
+      Map<String, dynamic> updateData = {'status': 'follow_up'};
+
+      if (existingMessages == null) {
+        final createdAt = widget.data['createdAt'] as Timestamp? ?? now;
+        final List<Map<String, dynamic>> msgs = [
+          {'sender': 'user', 'text': widget.data['message'] as String? ?? '', 'sentAt': createdAt},
+        ];
+        final adminReply = widget.data['adminReply'] as String?;
+        if (adminReply != null) {
+          msgs.add({'sender': 'admin', 'text': adminReply, 'sentAt': widget.data['repliedAt'] ?? createdAt});
+        }
+        msgs.add(userMsg);
+        updateData['messages'] = msgs;
+      } else {
+        updateData['messages'] = FieldValue.arrayUnion([userMsg]);
+      }
+
+      await FirebaseFirestore.instance
+          .collection('contact_messages')
+          .doc(widget.docId)
+          .update(updateData);
+
+      if (!mounted) return;
+      _ctrl.clear();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text('Message sent to support team.'),
+          backgroundColor: AppColors.sageDark,
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        ),
+      );
+      Navigator.pop(context);
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Failed to send. Try again.'), backgroundColor: Colors.redAccent),
+      );
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  List<Map<String, dynamic>> _buildThread() {
+    final messages = widget.data['messages'] as List<dynamic>?;
+    if (messages != null && messages.isNotEmpty) {
+      return messages.map((m) => Map<String, dynamic>.from(m as Map)).toList();
+    }
+    final thread = <Map<String, dynamic>>[
+      {'sender': 'user', 'text': widget.data['message'] as String? ?? ''},
+    ];
+    final adminReply = widget.data['adminReply'] as String?;
+    if (adminReply != null) {
+      thread.add({'sender': 'admin', 'text': adminReply});
+    }
+    return thread;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final subject = widget.data['subject'] as String? ?? '';
+    final thread = _buildThread();
+
+    return DraggableScrollableSheet(
+      initialChildSize: 0.75,
+      maxChildSize: 0.95,
+      minChildSize: 0.4,
+      builder: (_, controller) => Container(
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        child: Scrollbar(
+          controller: controller,
+          thumbVisibility: true,
+          child: ListView(
+            controller: controller,
+            padding: EdgeInsets.fromLTRB(20, 12, 20, MediaQuery.of(context).viewInsets.bottom + 32),
+            children: [
+              Center(
+                child: Container(
+                  width: 40, height: 4,
+                  decoration: BoxDecoration(color: Colors.grey[300], borderRadius: BorderRadius.circular(4)),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Text(subject,
+                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: AppColors.titleDark)),
+              const SizedBox(height: 2),
+              const Text('Support thread', style: TextStyle(fontSize: 12, color: AppColors.textGray)),
+              const Divider(height: 24),
+              ...thread.map((msg) {
+                final isUser = msg['sender'] == 'user';
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 14),
+                  child: Column(
+                    crossAxisAlignment: isUser ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        isUser ? 'You' : 'Bite & Ride Team',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: isUser ? AppColors.sageDark : const Color(0xFFE87B3A),
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: isUser ? AppColors.background : const Color(0xFFFFF3EC),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: isUser
+                                ? AppColors.sageDark.withValues(alpha: 0.2)
+                                : const Color(0xFFE87B3A).withValues(alpha: 0.3),
+                          ),
+                        ),
+                        child: Text(msg['text'] as String? ?? '',
+                            style: const TextStyle(fontSize: 14, color: AppColors.titleDark, height: 1.6)),
+                      ),
+                    ],
+                  ),
+                );
+              }),
+              const Divider(height: 24),
+              const Text('Send a message:', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.textGray)),
+              const SizedBox(height: 8),
+              Container(
+                decoration: BoxDecoration(
+                  color: AppColors.background,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: AppColors.sageDark.withValues(alpha: 0.3)),
+                ),
+                child: TextField(
+                  controller: _ctrl,
+                  maxLines: 4,
+                  style: const TextStyle(fontSize: 14, color: AppColors.titleDark),
+                  decoration: const InputDecoration(
+                    hintText: 'Type your message here...',
+                    hintStyle: TextStyle(color: AppColors.textGray, fontSize: 14),
+                    border: InputBorder.none,
+                    contentPadding: EdgeInsets.all(14),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              GestureDetector(
+                onTap: _sending ? null : _sendFollowUp,
+                child: Container(
+                  height: 50,
+                  decoration: BoxDecoration(
+                    color: _sending ? AppColors.sageDark.withValues(alpha: 0.5) : AppColors.sageDark,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Center(
+                    child: _sending
+                        ? const SizedBox(width: 20, height: 20,
+                            child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2.5))
+                        : const Text('Send', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: Colors.white)),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 // ── Notification card ─────────────────────────────────────────────────────────
 
 class _NotifCard extends StatelessWidget {
@@ -310,6 +455,7 @@ class _NotifCard extends StatelessWidget {
   final bool isViolation;
   final VoidCallback onDismiss;
   final VoidCallback? onTap;
+  final String? eventDate, location, imageUrl, subtitle;
 
   const _NotifCard({
     required this.category,
@@ -320,6 +466,10 @@ class _NotifCard extends StatelessWidget {
     required this.isViolation,
     required this.onDismiss,
     this.onTap,
+    this.eventDate,
+    this.location,
+    this.imageUrl,
+    this.subtitle,
   });
 
   @override
@@ -332,7 +482,6 @@ class _NotifCard extends StatelessWidget {
     return GestureDetector(
       onTap: onTap,
       child: Container(
-      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: bgColor,
         borderRadius: BorderRadius.circular(14),
@@ -348,9 +497,55 @@ class _NotifCard extends StatelessWidget {
           ),
         ],
       ),
+      clipBehavior: Clip.antiAlias,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          if (imageUrl != null && imageUrl!.isNotEmpty)
+            GestureDetector(
+              onTap: () => showDialog(
+                context: context,
+                builder: (_) => Dialog(
+                  backgroundColor: Colors.transparent,
+                  insetPadding: const EdgeInsets.all(16),
+                  child: Stack(
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(14),
+                        child: Image.network(imageUrl!, fit: BoxFit.contain,
+                            errorBuilder: (_, _, _) => const SizedBox.shrink()),
+                      ),
+                      Positioned(
+                        top: 8, right: 8,
+                        child: GestureDetector(
+                          onTap: () => Navigator.pop(context),
+                          child: Container(
+                            padding: const EdgeInsets.all(4),
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.6),
+                              shape: BoxShape.circle,
+                            ),
+                            child: const Icon(Icons.close, color: Colors.white, size: 18),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              child: Image.network(
+                imageUrl!,
+                width: double.infinity,
+                height: 150,
+                fit: BoxFit.cover,
+                errorBuilder: (_, _, _) => const SizedBox.shrink(),
+              ),
+            ),
+          Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
           Row(
             children: [
               Icon(icon, color: accentColor, size: 18),
@@ -378,6 +573,11 @@ class _NotifCard extends StatelessWidget {
               color: AppColors.titleDark,
             ),
           ),
+          if (subtitle != null && subtitle!.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(subtitle!,
+                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.titleDark)),
+          ],
           const SizedBox(height: 6),
           Text(
             body,
@@ -387,6 +587,29 @@ class _NotifCard extends StatelessWidget {
               height: 1.4,
             ),
           ),
+          if (eventDate != null && eventDate!.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                const Icon(Icons.calendar_today_outlined, size: 13, color: AppColors.iconGray),
+                const SizedBox(width: 5),
+                Text(eventDate!, style: const TextStyle(fontSize: 12, color: AppColors.textGray)),
+              ],
+            ),
+          ],
+          if (location != null && location!.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Row(
+              children: [
+                const Icon(Icons.location_on_outlined, size: 13, color: AppColors.iconGray),
+                const SizedBox(width: 5),
+                Expanded(
+                  child: Text(location!, style: const TextStyle(fontSize: 12, color: AppColors.textGray),
+                      overflow: TextOverflow.ellipsis),
+                ),
+              ],
+            ),
+          ],
           const SizedBox(height: 10),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -407,6 +630,9 @@ class _NotifCard extends StatelessWidget {
                 ),
               ),
             ],
+          ),
+          ],
+          ),
           ),
         ],
       ),

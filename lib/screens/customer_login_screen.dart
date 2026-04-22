@@ -103,8 +103,16 @@ class _CustomerLoginScreenState extends State<CustomerLoginScreen>
       if (!mounted) return;
 
       if (!doc.exists) {
+        final uid = credential.user!.uid;
+        final ownerDoc = await FirebaseFirestore.instance.collection('owners').doc(uid).get();
+        final adminDoc = await FirebaseFirestore.instance.collection('admins').doc(uid).get();
         await FirebaseAuth.instance.signOut();
-        _showError('This account is not registered as a customer.');
+        if (!mounted) return;
+        if (ownerDoc.exists || adminDoc.exists) {
+          _showError('This account is not registered as a customer.');
+        } else {
+          _showError('This account has been terminated by the Admin.');
+        }
         return;
       }
 

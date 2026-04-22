@@ -237,154 +237,95 @@ class _AdminAccountsTabState extends State<AdminAccountsTab> {
             ),
             const SizedBox(height: 14),
 
-            // ── Table header ──────────────────────────────────────
-            Container(
-              margin: const EdgeInsets.symmetric(horizontal: 20),
-              padding: const EdgeInsets.symmetric(
-                  horizontal: 8, vertical: 8),
-              decoration: const BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.vertical(
-                    top: Radius.circular(12)),
-              ),
-              child: const Row(
-                children: [
-                  SizedBox(width: 60, child: _TH('USER')),
-                  SizedBox(width: 68, child: _TH('ROLE')),
-                  Expanded(child: _TH('EMAIL')),
-                  SizedBox(width: 72, child: _TH('JOINED')),
-                  SizedBox(width: 32, child: _TH('')),
-                ],
-              ),
-            ),
-
-            // ── User rows ─────────────────────────────────────────
+            // ── User cards ────────────────────────────────────────
             Expanded(
-              child: Container(
-                margin: const EdgeInsets.symmetric(horizontal: 20),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: const BorderRadius.vertical(
-                      bottom: Radius.circular(12)),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.05),
-                      blurRadius: 8,
-                      offset: const Offset(0, 2),
-                    ),
-                  ],
-                ),
-                child: _loading
-                    ? const Center(
-                        child: CircularProgressIndicator(
-                            color: AppColors.adminOrange))
-                    : filtered.isEmpty
-                        ? const Center(
-                            child: Text('No users found.',
-                                style: TextStyle(
-                                    color: AppColors.textGray)))
-                        : ListView.separated(
-                            itemCount: filtered.length,
-                            separatorBuilder: (ctx, i) =>
-                                const Divider(
-                                    height: 1,
-                                    color: Color(0xFFF0F0F0)),
-                            itemBuilder: (_, i) {
-                              final u = filtered[i];
-                              return Padding(
-                                padding:
-                                    const EdgeInsets.symmetric(
-                                        horizontal: 8,
-                                        vertical: 10),
-                                child: Row(
-                                  children: [
-                                    // Name pill
-                                    SizedBox(
-                                      width: 60,
-                                      child: Container(
-                                        padding:
-                                            const EdgeInsets
-                                                .symmetric(
-                                                horizontal: 8,
-                                                vertical: 5),
-                                        decoration: BoxDecoration(
-                                          color:
-                                              AppColors.adminOrange,
-                                          borderRadius:
-                                              BorderRadius.circular(
-                                                  20),
-                                        ),
-                                        child: Text(
-                                          u.name,
-                                          textAlign:
-                                              TextAlign.center,
-                                          overflow:
-                                              TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            color: Colors.white,
-                                            fontSize: 12,
-                                            fontWeight:
-                                                FontWeight.w700,
-                                          ),
+              child: _loading
+                  ? const Center(child: CircularProgressIndicator(color: AppColors.adminOrange))
+                  : filtered.isEmpty
+                      ? const Center(child: Text('No users found.', style: TextStyle(color: AppColors.textGray)))
+                      : ListView.separated(
+                          padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+                          itemCount: filtered.length,
+                          separatorBuilder: (_, _) => const SizedBox(height: 10),
+                          itemBuilder: (_, i) {
+                            final u = filtered[i];
+                            return Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(14),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: Colors.black.withValues(alpha: 0.05),
+                                    blurRadius: 6,
+                                    offset: const Offset(0, 2),
+                                  ),
+                                ],
+                              ),
+                              child: Row(
+                                children: [
+                                  // Avatar circle
+                                  Container(
+                                    width: 42,
+                                    height: 42,
+                                    decoration: BoxDecoration(
+                                      color: AppColors.adminOrange.withValues(alpha: 0.12),
+                                      shape: BoxShape.circle,
+                                    ),
+                                    child: Center(
+                                      child: Text(
+                                        u.name.isNotEmpty ? u.name[0].toUpperCase() : '?',
+                                        style: const TextStyle(
+                                          fontSize: 16,
+                                          fontWeight: FontWeight.w700,
+                                          color: AppColors.adminOrange,
                                         ),
                                       ),
                                     ),
-
-                                    // Role badge
-                                    SizedBox(
-                                      width: 68,
-                                      child: _RoleBadge(u.role),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Row(
+                                          children: [
+                                            Expanded(
+                                              child: Text(
+                                                u.name,
+                                                style: const TextStyle(
+                                                  fontSize: 14,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: AppColors.titleDark,
+                                                ),
+                                              ),
+                                            ),
+                                            _RoleBadge(u.role),
+                                          ],
+                                        ),
+                                        const SizedBox(height: 3),
+                                        Text(u.email,
+                                            style: const TextStyle(fontSize: 12, color: AppColors.textGray)),
+                                        const SizedBox(height: 3),
+                                        Text('Joined: ${u.joined}',
+                                            style: const TextStyle(fontSize: 11, color: AppColors.iconGray)),
+                                      ],
                                     ),
-
-                                    // Email
-                                    Expanded(
-                                      child: Text(
-                                        u.email,
-                                        overflow:
-                                            TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                            fontSize: 12,
-                                            color:
-                                                AppColors.textGray),
-                                      ),
-                                    ),
-
-                                    // Date
-                                    SizedBox(
-                                      width: 72,
-                                      child: Text(
-                                        u.joined,
-                                        maxLines: 1,
-                                        softWrap: false,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                            fontSize: 11,
-                                            color: AppColors.textGray),
-                                      ),
-                                    ),
-
-                                    // Actions
-                                    SizedBox(
-                                      width: 32,
-                                      child: Row(
-                                        children: [
-                                          _ActionIcon(
-                                            icon: Icons.delete_outline,
-                                            color: AppColors.iconGray,
-                                            onTap: () => setState(() {
-                                              _toDelete = u.id;
-                                              _toDeleteRole = u.role;
-                                            }),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              );
-                            },
-                          ),
-              ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  _ActionIcon(
+                                    icon: Icons.delete_outline,
+                                    color: AppColors.iconGray,
+                                    onTap: () => setState(() {
+                                      _toDelete = u.id;
+                                      _toDeleteRole = u.role;
+                                    }),
+                                  ),
+                                ],
+                              ),
+                            );
+                          },
+                        ),
             ),
             const SizedBox(height: 16),
           ],
@@ -481,25 +422,6 @@ class _AdminAccountsTabState extends State<AdminAccountsTab> {
             ),
           ),
         ),
-      ),
-    );
-  }
-}
-
-// ── Table header cell ──────────────────────────────────────────
-class _TH extends StatelessWidget {
-  final String text;
-  const _TH(this.text);
-
-  @override
-  Widget build(BuildContext context) {
-    return Text(
-      text,
-      style: const TextStyle(
-        fontSize: 11,
-        fontWeight: FontWeight.w700,
-        color: AppColors.iconGray,
-        letterSpacing: 0.5,
       ),
     );
   }

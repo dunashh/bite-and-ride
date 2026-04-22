@@ -1,7 +1,9 @@
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/services.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import '../theme/app_colors.dart';
 import '../widgets/section_header.dart';
@@ -26,7 +28,8 @@ class _OwnerSignupScreenState extends State<OwnerSignupScreen> {
   final _foodTruckNameController    = TextEditingController();
   final _foodTruckNumberController  = TextEditingController();
   final _operatingAddressController = TextEditingController();
-  final _photoUrlController         = TextEditingController();
+  Uint8List? _pickedPhotoBytes;
+  String?    _pickedPhotoName;
 
   bool _obscurePassword        = true;
   bool _obscureConfirmPassword = true;
@@ -40,6 +43,7 @@ class _OwnerSignupScreenState extends State<OwnerSignupScreen> {
   String? _truckNameError;
   String? _truckNumberError;
   String? _addressError;
+  String? _logoError;
 
   final Set<String> _selectedTruckTypes = {};
   LatLng? _pickedLocation;
@@ -69,8 +73,23 @@ class _OwnerSignupScreenState extends State<OwnerSignupScreen> {
     _foodTruckNameController.dispose();
     _foodTruckNumberController.dispose();
     _operatingAddressController.dispose();
-    _photoUrlController.dispose();
     super.dispose();
+  }
+
+  Future<void> _pickPhoto() async {
+    final picked = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 75);
+    if (picked != null && mounted) {
+      final bytes = await picked.readAsBytes();
+      setState(() { _pickedPhotoBytes = bytes; _pickedPhotoName = picked.name; });
+    }
+  }
+
+  Future<String> _uploadPhoto() async {
+    final ref = FirebaseStorage.instance
+        .ref()
+        .child('owner_photos/${DateTime.now().millisecondsSinceEpoch}_$_pickedPhotoName');
+    await ref.putData(_pickedPhotoBytes!);
+    return await ref.getDownloadURL();
   }
 
   void _showError(String message) {
@@ -113,10 +132,12 @@ class _OwnerSignupScreenState extends State<OwnerSignupScreen> {
       _addressError = _operatingAddressController.text.trim().isEmpty
           ? 'Please enter your operating address.'
           : null;
+      _logoError = _pickedPhotoBytes == null ? 'Please upload a food truck logo.' : null;
     });
     return _nameError == null && _emailError == null && _phoneError == null &&
         _passwordError == null && _confirmError == null &&
-        _truckNameError == null && _truckNumberError == null && _addressError == null;
+        _truckNameError == null && _truckNumberError == null && _addressError == null &&
+        _logoError == null;
   }
 
   Future<void> _submit() async {
@@ -147,7 +168,7 @@ class _OwnerSignupScreenState extends State<OwnerSignupScreen> {
         'foodTruckNumber':  _foodTruckNumberController.text.trim(),
         'truckTypes':       _selectedTruckTypes.toList(),
         'operatingAddress': _operatingAddressController.text.trim(),
-        'photoUrl':         _photoUrlController.text.trim(),
+        'photoUrl':         _pickedPhotoBytes != null ? await _uploadPhoto() : '',
         'role':             'owner',
         'createdAt':        FieldValue.serverTimestamp(),
         if (_pickedLocation != null) ...{
@@ -248,18 +269,72 @@ class _OwnerSignupScreenState extends State<OwnerSignupScreen> {
               ),
               const SizedBox(height: 14),
 
-              _buildLabel('Profile Photo URL'),
-              _buildInputField(
-                controller: _photoUrlController,
-                icon: Icons.link_outlined,
-                hint: 'https://example.com/photo.jpg',
-                keyboardType: TextInputType.url,
+              _buildLabel('Food Truck Logo'),
+              const SizedBox(height: 8),
+              GestureDetector(
+                onTap: _pickPhoto,
+                child: Container(
+                  width: double.infinity,
+                  height: _pickedPhotoBytes != null ? 180 : 56,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF5F5F5),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: _pickedPhotoBytes != null
+                          ? AppColors.sageDark.withValues(alpha: 0.4)
+                          : Colors.transparent,
+                    ),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: _pickedPhotoBytes != null
+                      ? Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            Image.memory(_pickedPhotoBytes!, fit: BoxFit.cover),
+                            Positioned(
+                              top: 8, right: 8,
+                              child: GestureDetector(
+                                onTap: () => setState(() { _pickedPhotoBytes = null; _pickedPhotoName = null; }),
+                                child: Container(
+                                  padding: const EdgeInsets.all(4),
+                                  decoration: BoxDecoration(
+                                    color: Colors.black.withValues(alpha: 0.55),
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: const Icon(Icons.close, size: 16, color: Colors.white),
+                                ),
+                              ),
+                            ),
+                            Positioned(
+                              bottom: 8, right: 8,
+                              child: GestureDetector(
+                                onTap: _pickPhoto,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                                  decoration: BoxDecoration(
+                                    color: Colors.black.withValues(alpha: 0.55),
+                                    borderRadius: BorderRadius.circular(20),
+                                  ),
+                                  child: const Text('Change', style: TextStyle(color: Colors.white, fontSize: 12)),
+                                ),
+                              ),
+                            ),
+                          ],
+                        )
+                      : const Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(Icons.add_photo_alternate_outlined, size: 20, color: AppColors.sageDark),
+                            SizedBox(width: 8),
+                            Text('Upload logo', style: TextStyle(color: AppColors.placeholder, fontSize: 14)),
+                          ],
+                        ),
+                ),
               ),
-              const SizedBox(height: 6),
-              const Text(
-                'Paste a link to your profile photo (optional)',
-                style: TextStyle(fontSize: 11, color: AppColors.placeholder),
-              ),
+              if (_logoError != null) ...[
+                const SizedBox(height: 4),
+                Text(_logoError!, style: const TextStyle(fontSize: 12, color: Colors.redAccent)),
+              ],
               const SizedBox(height: 14),
 
               _buildLabel('Password'),

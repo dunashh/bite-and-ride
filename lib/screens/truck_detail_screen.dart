@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../theme/app_colors.dart';
 import 'customer_reviews_screen.dart';
 
@@ -12,6 +13,7 @@ class CustomerMenuScreen extends StatefulWidget {
   final String truckName;
   final String truckPhotoUrl;
   final List<String> truckTypes;
+  final String phone;
 
   const CustomerMenuScreen({
     super.key,
@@ -19,6 +21,7 @@ class CustomerMenuScreen extends StatefulWidget {
     required this.truckName,
     required this.truckPhotoUrl,
     this.truckTypes = const [],
+    this.phone = '',
   });
 
   @override
@@ -70,7 +73,7 @@ class _CustomerMenuScreenState extends State<CustomerMenuScreen> {
                 Container(
                   decoration: const BoxDecoration(
                     color: AppColors.white,
-                    borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+                    borderRadius: BorderRadius.vertical(bottom: Radius.circular(20)),
                   ),
                   padding: const EdgeInsets.symmetric(vertical: 10),
                   child: SingleChildScrollView(
@@ -217,53 +220,89 @@ class _CustomerMenuScreenState extends State<CustomerMenuScreen> {
     return Container(
       color: AppColors.white,
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-      child: Row(
+      child: Stack(
         children: [
-          ClipOval(
-            child: SizedBox(
-              width: 48,
-              height: 48,
-              child: widget.truckPhotoUrl.isNotEmpty
-                  ? Image.network(
-                      widget.truckPhotoUrl,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, _, _) => Container(
-                        color: AppColors.sageDark.withValues(alpha: 0.15),
-                        child: const Icon(Icons.storefront_outlined,
-                            color: AppColors.sageDark, size: 24),
-                      ),
-                    )
-                  : Container(
-                      color: AppColors.sageDark.withValues(alpha: 0.15),
-                      child: const Icon(Icons.storefront_outlined,
-                          color: AppColors.sageDark, size: 24),
-                    ),
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  widget.truckName,
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.titleDark,
-                  ),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              ClipOval(
+                child: SizedBox(
+                  width: 48,
+                  height: 48,
+                  child: widget.truckPhotoUrl.isNotEmpty
+                      ? Image.network(
+                          widget.truckPhotoUrl,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, _, _) => Container(
+                            color: AppColors.sageDark.withValues(alpha: 0.15),
+                            child: const Icon(Icons.storefront_outlined,
+                                color: AppColors.sageDark, size: 24),
+                          ),
+                        )
+                      : Container(
+                          color: AppColors.sageDark.withValues(alpha: 0.15),
+                          child: const Icon(Icons.storefront_outlined,
+                              color: AppColors.sageDark, size: 24),
+                        ),
                 ),
-                if (widget.truckTypes.isNotEmpty)
-                  Text(
-                    widget.truckTypes.join(' • '),
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: AppColors.textGray,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      widget.truckName,
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.titleDark,
+                      ),
                     ),
-                  ),
-              ],
-            ),
+                    if (widget.truckTypes.isNotEmpty)
+                      Text(
+                        widget.truckTypes.join(' • '),
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AppColors.textGray,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 80),
+            ],
           ),
+          if (widget.phone.isNotEmpty)
+            Positioned(
+              top: 0,
+              right: 0,
+              child: GestureDetector(
+                onTap: () async {
+                  final number = widget.phone.replaceAll(RegExp(r'[^0-9]'), '');
+                  final uri = Uri.parse('https://wa.me/$number');
+                  if (await canLaunchUrl(uri)) launchUrl(uri, mode: LaunchMode.externalApplication);
+                },
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Image.asset(
+                      'assets/images/whatsapp-icon.png',
+                      width: 16,
+                      height: 16,
+                    ),
+                    const SizedBox(width: 5),
+                    Text(
+                      widget.phone,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: AppColors.textGray,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
         ],
       ),
     );

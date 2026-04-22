@@ -1,6 +1,10 @@
+import 'dart:typed_data';
+
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_storage/firebase_storage.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import '../theme/app_colors.dart';
 import 'location_picker_screen.dart';
@@ -25,14 +29,15 @@ class _OwnerAccountScreenState extends State<OwnerAccountScreen> {
   final _phoneCtrl   = TextEditingController();
   final _truckNameCtrl = TextEditingController();
   final _addressCtrl = TextEditingController();
-  final _photoUrlCtrl = TextEditingController();
+  String _currentPhotoUrl = '';
+  Uint8List? _newPhotoBytes;
+  String?    _newPhotoName;
 
   // Original values to detect unsaved changes
   String _origName     = '';
   String _origPhone    = '';
   String _origTruckName = '';
   String _origAddress  = '';
-  String _origPhotoUrl = '';
   Set<String> _origSelectedTypes = {};
 
   bool get _hasUnsavedChanges =>
@@ -40,7 +45,7 @@ class _OwnerAccountScreenState extends State<OwnerAccountScreen> {
       _phoneCtrl.text.trim()    != _origPhone     ||
       _truckNameCtrl.text.trim() != _origTruckName ||
       _addressCtrl.text.trim()  != _origAddress   ||
-      _photoUrlCtrl.text.trim() != _origPhotoUrl  ||
+      _newPhotoBytes != null     ||
       !_setEquals(_selectedTypes, _origSelectedTypes);
 
   static bool _setEquals(Set<String> a, Set<String> b) =>
@@ -67,7 +72,6 @@ class _OwnerAccountScreenState extends State<OwnerAccountScreen> {
     _phoneCtrl.dispose();
     _truckNameCtrl.dispose();
     _addressCtrl.dispose();
-    _photoUrlCtrl.dispose();
     super.dispose();
   }
 
@@ -90,7 +94,7 @@ class _OwnerAccountScreenState extends State<OwnerAccountScreen> {
         _phoneCtrl.text   = data['phone'] ?? '';
         _truckNameCtrl.text = data['foodTruckName'] ?? '';
         _addressCtrl.text = data['operatingAddress'] ?? '';
-        _photoUrlCtrl.text = data['photoUrl'] ?? '';
+        _currentPhotoUrl = data['photoUrl'] ?? '';
         final types = data['truckTypes'];
         if (types is List) {
           _selectedTypes.addAll(types.cast<String>());
@@ -100,7 +104,6 @@ class _OwnerAccountScreenState extends State<OwnerAccountScreen> {
         _origPhone     = _phoneCtrl.text.trim();
         _origTruckName = _truckNameCtrl.text.trim();
         _origAddress   = _addressCtrl.text.trim();
-        _origPhotoUrl  = _photoUrlCtrl.text.trim();
         _origSelectedTypes = Set<String>.from(_selectedTypes);
         final lat = (data['latitude'] as num?)?.toDouble();
         final lng = (data['longitude'] as num?)?.toDouble();
@@ -109,6 +112,14 @@ class _OwnerAccountScreenState extends State<OwnerAccountScreen> {
         }
         _loading = false;
       });
+    }
+  }
+
+  Future<void> _pickPhoto() async {
+    final picked = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 75);
+    if (picked != null && mounted) {
+      final bytes = await picked.readAsBytes();
+      setState(() { _newPhotoBytes = bytes; _newPhotoName = picked.name; });
     }
   }
 
@@ -139,7 +150,16 @@ class _OwnerAccountScreenState extends State<OwnerAccountScreen> {
         'phone':           _phoneCtrl.text.trim(),
         'foodTruckName':   _truckNameCtrl.text.trim(),
         'operatingAddress': _addressCtrl.text.trim(),
-        'photoUrl':        _photoUrlCtrl.text.trim(),
+        'photoUrl':        _newPhotoBytes != null
+            ? await () async {
+                final ref = FirebaseStorage.instance.ref()
+                    .child('owner_photos/${DateTime.now().millisecondsSinceEpoch}_$_newPhotoName');
+                await ref.putData(_newPhotoBytes!);
+                final url = await ref.getDownloadURL();
+                _currentPhotoUrl = url;
+                return url;
+              }()
+            : _currentPhotoUrl,
         'truckTypes':      _selectedTypes.toList(),
         if (_pickedLocation != null) ...{
           'latitude':  _pickedLocation!.latitude,
@@ -153,7 +173,8 @@ class _OwnerAccountScreenState extends State<OwnerAccountScreen> {
       _origPhone     = _phoneCtrl.text.trim();
       _origTruckName = _truckNameCtrl.text.trim();
       _origAddress   = _addressCtrl.text.trim();
-      _origPhotoUrl  = _photoUrlCtrl.text.trim();
+      _newPhotoBytes = null;
+      _newPhotoName  = null;
       _origSelectedTypes = Set<String>.from(_selectedTypes);
 
       ScaffoldMessenger.of(context).showSnackBar(
@@ -372,7 +393,8 @@ class _OwnerAccountScreenState extends State<OwnerAccountScreen> {
         _phoneCtrl.text     = _origPhone;
         _truckNameCtrl.text = _origTruckName;
         _addressCtrl.text   = _origAddress;
-        _photoUrlCtrl.text  = _origPhotoUrl;
+        _newPhotoBytes = null;
+        _newPhotoName  = null;
         _selectedTypes
           ..clear()
           ..addAll(_origSelectedTypes);
@@ -469,34 +491,20 @@ class _OwnerAccountScreenState extends State<OwnerAccountScreen> {
                           children: [
                             ClipRRect(
                               borderRadius: BorderRadius.circular(20),
-                              child: _photoUrlCtrl.text.trim().isNotEmpty
-                                  ? Image.network(
-                                      _photoUrlCtrl.text.trim(),
-                                      width: 110,
-                                      height: 110,
-                                      fit: BoxFit.cover,
-                                      errorBuilder: (context, error, stack) =>
-                                          _placeholderAvatar(),
-                                    )
-                                  : _placeholderAvatar(),
+                              child: _newPhotoBytes != null
+                                  ? Image.memory(_newPhotoBytes!, width: 110, height: 110, fit: BoxFit.cover)
+                                  : _currentPhotoUrl.isNotEmpty
+                                      ? Image.network(_currentPhotoUrl, width: 110, height: 110, fit: BoxFit.cover,
+                                          errorBuilder: (_, _, _) => _placeholderAvatar())
+                                      : _placeholderAvatar(),
                             ),
                             const SizedBox(height: 10),
                             Text(
-                              _nameCtrl.text.isNotEmpty
-                                  ? _nameCtrl.text
-                                  : 'Owner',
-                              style: const TextStyle(
-                                fontSize: 18,
-                                fontWeight: FontWeight.w800,
-                                color: AppColors.titleDark,
-                              ),
+                              _nameCtrl.text.isNotEmpty ? _nameCtrl.text : 'Owner',
+                              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.titleDark),
                             ),
                             const SizedBox(height: 2),
-                            Text(
-                              _emailCtrl.text,
-                              style: const TextStyle(
-                                  fontSize: 13, color: AppColors.textGray),
-                            ),
+                            Text(_emailCtrl.text, style: const TextStyle(fontSize: 13, color: AppColors.textGray)),
                           ],
                         ),
                       ),
@@ -512,7 +520,69 @@ class _OwnerAccountScreenState extends State<OwnerAccountScreen> {
                           const SizedBox(height: 14),
                           _buildField('Phone Number', _phoneCtrl),
                           const SizedBox(height: 14),
-                          _buildField('Profile Photo URL', _photoUrlCtrl),
+                          const Text('Food Truck Logo',
+                              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: AppColors.textGray)),
+                          const SizedBox(height: 8),
+                          GestureDetector(
+                            onTap: _pickPhoto,
+                            child: Container(
+                              width: double.infinity,
+                              height: _newPhotoBytes != null ? 160 : 56,
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFF5F5F5),
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: _newPhotoBytes != null
+                                      ? AppColors.sageDark.withValues(alpha: 0.4)
+                                      : Colors.transparent,
+                                ),
+                              ),
+                              clipBehavior: Clip.antiAlias,
+                              child: _newPhotoBytes != null
+                                  ? Stack(fit: StackFit.expand, children: [
+                                      Image.memory(_newPhotoBytes!, fit: BoxFit.cover),
+                                      Positioned(top: 8, right: 8,
+                                        child: GestureDetector(
+                                          onTap: () => setState(() { _newPhotoBytes = null; _newPhotoName = null; }),
+                                          child: Container(
+                                            padding: const EdgeInsets.all(4),
+                                            decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.55), shape: BoxShape.circle),
+                                            child: const Icon(Icons.close, size: 16, color: Colors.white),
+                                          ),
+                                        ),
+                                      ),
+                                      Positioned(bottom: 8, right: 8,
+                                        child: GestureDetector(
+                                          onTap: _pickPhoto,
+                                          child: Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                                            decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.55), borderRadius: BorderRadius.circular(20)),
+                                            child: const Text('Change', style: TextStyle(color: Colors.white, fontSize: 12)),
+                                          ),
+                                        ),
+                                      ),
+                                    ])
+                                  : _currentPhotoUrl.isNotEmpty
+                                      ? Stack(fit: StackFit.expand, children: [
+                                          Image.network(_currentPhotoUrl, fit: BoxFit.cover, errorBuilder: (_, _, _) => const SizedBox.shrink()),
+                                          Positioned(bottom: 8, right: 8,
+                                            child: Container(
+                                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                                              decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.55), borderRadius: BorderRadius.circular(20)),
+                                              child: const Text('Change', style: TextStyle(color: Colors.white, fontSize: 12)),
+                                            ),
+                                          ),
+                                        ])
+                                      : const Row(
+                                          mainAxisAlignment: MainAxisAlignment.center,
+                                          children: [
+                                            Icon(Icons.add_photo_alternate_outlined, size: 20, color: AppColors.sageDark),
+                                            SizedBox(width: 8),
+                                            Text('Upload logo', style: TextStyle(color: AppColors.placeholder, fontSize: 14)),
+                                          ],
+                                        ),
+                            ),
+                          ),
                         ],
                       ),
                       const SizedBox(height: 14),

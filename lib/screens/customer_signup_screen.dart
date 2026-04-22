@@ -231,7 +231,7 @@ class _CustomerSignupScreenState extends State<CustomerSignupScreen> {
               const SizedBox(height: 14),
 
               // Address
-              _buildLabel('Address'),
+              _buildLabel('Address (optional)'),
               _buildMapPickerButton(),
               const SizedBox(height: 20),
 
