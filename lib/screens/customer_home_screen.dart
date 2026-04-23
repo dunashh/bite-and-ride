@@ -137,24 +137,17 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
       }
     }
 
+    int rank(List<String> types) => types.isEmpty
+        ? 999
+        : types.map((t) {
+            final i = _aiCategories.indexOf(t);
+            return i == -1 ? 999 : i;
+          }).reduce((x, y) => x < y ? x : y);
+
     preferred.sort((a, b) {
-      final aTypes =
-          List<String>.from((a.data() as Map<String, dynamic>)['truckTypes'] as List? ?? []);
-      final bTypes =
-          List<String>.from((b.data() as Map<String, dynamic>)['truckTypes'] as List? ?? []);
-      final aRank = aTypes
-          .map((t) {
-            final i = _aiCategories.indexOf(t);
-            return i == -1 ? 999 : i;
-          })
-          .reduce((x, y) => x < y ? x : y);
-      final bRank = bTypes
-          .map((t) {
-            final i = _aiCategories.indexOf(t);
-            return i == -1 ? 999 : i;
-          })
-          .reduce((x, y) => x < y ? x : y);
-      return aRank.compareTo(bRank);
+      final aTypes = List<String>.from((a.data() as Map<String, dynamic>)['truckTypes'] as List? ?? []);
+      final bTypes = List<String>.from((b.data() as Map<String, dynamic>)['truckTypes'] as List? ?? []);
+      return rank(aTypes).compareTo(rank(bTypes));
     });
 
     return preferred;
@@ -209,6 +202,7 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
             const SizedBox(height: 10),
             _buildSearchBar(),
             const SizedBox(height: 10),
+            _buildCategoryChips(),
             Expanded(child: _buildSearchResults()),
           ],
         ),
@@ -228,51 +222,7 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
             _buildCategoryChips(),
             const SizedBox(height: 8),
 
-            // Inline Google Map — fixed height
-            GestureDetector(
-              onTap: () => Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const MapScreen()),
-              ),
-              child: SizedBox(
-                height: 180,
-                child: Stack(
-                  children: [
-                    AbsorbPointer(
-                      child: _MiniMapView(markers: _miniMarkers),
-                    ),
-                    Positioned(
-                      bottom: 8,
-                      right: 8,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.50),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: const Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.open_in_full,
-                                size: 11, color: Colors.white),
-                            SizedBox(width: 4),
-                            Text(
-                              'Tap to expand',
-                              style: TextStyle(
-                                fontSize: 10,
-                                color: Colors.white,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
+            _buildMiniMap(),
 
             // Bottom panel — fixed height so it works inside SingleChildScrollView
             SizedBox(
@@ -449,10 +399,10 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
       thumbVisibility: true,
       thickness: 3,
       child: SingleChildScrollView(
-      controller: _chipScrollController,
-      scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-      child: Row(
+        controller: _chipScrollController,
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+        child: Row(
         children: List.generate(_categories.length, (index) {
           final selected = _selectedCategory == index;
           final label = _categories[index]['label'] as String;
@@ -500,8 +450,53 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
             ),
           );
         }),
+        ),
       ),
-    ),
+    );
+  }
+
+  // ── Mini map ──────────────────────────────────────────────────────────────────
+
+  Widget _buildMiniMap() {
+    return GestureDetector(
+      onTap: () => Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => const MapScreen()),
+      ),
+      child: SizedBox(
+        height: 180,
+        child: Stack(
+          children: [
+            AbsorbPointer(child: _MiniMapView(markers: _miniMarkers)),
+            Positioned(
+              bottom: 8,
+              right: 8,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.50),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.open_in_full, size: 11, color: Colors.white),
+                    SizedBox(width: 4),
+                    Text(
+                      'Tap to expand',
+                      style: TextStyle(
+                        fontSize: 10,
+                        color: Colors.white,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -1209,11 +1204,6 @@ class _NotifBell extends StatelessWidget {
 }
 
 // ── Mini-map with error boundary ──────────────────────────────────────────────
-//
-// Wraps GoogleMap in an ErrorWidget fallback so a Maps API failure (e.g.
-// "Cannot read properties of undefined (reading 'maps')") never crashes the
-// Dashboard. Instead it shows a neutral placeholder the user can tap to open
-// the full map screen.
 
 class _MiniMapView extends StatefulWidget {
   final Set<Marker> markers;
@@ -1294,8 +1284,6 @@ class _MiniMapViewState extends State<_MiniMapView> {
   }
 }
 
-/// ErrorBoundary widget — catches render exceptions from its child and
-/// notifies the parent via [onError] so it can switch to the fallback UI.
 class _MapErrorCatcher extends StatefulWidget {
   final Widget child;
   final VoidCallback onError;
@@ -1307,17 +1295,11 @@ class _MapErrorCatcher extends StatefulWidget {
 
 class _MapErrorCatcherState extends State<_MapErrorCatcher> {
   @override
-  Widget build(BuildContext context) {
-    // ErrorWidget.builder intercepts Flutter render errors; we use a
-    // try-catch at the element level instead by overriding performRebuild.
-    return widget.child;
-  }
+  Widget build(BuildContext context) => widget.child;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    // Register a local error handler that fires _onError when the
-    // GoogleMap widget throws during initialization on web.
     FlutterError.onError = (FlutterErrorDetails details) {
       final msg = details.exceptionAsString();
       if (msg.contains('maps') || msg.contains('google') || msg.contains('MapsPlugin')) {

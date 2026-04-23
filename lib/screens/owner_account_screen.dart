@@ -523,66 +523,7 @@ class _OwnerAccountScreenState extends State<OwnerAccountScreen> {
                           const Text('Food Truck Logo',
                               style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: AppColors.textGray)),
                           const SizedBox(height: 8),
-                          GestureDetector(
-                            onTap: _pickPhoto,
-                            child: Container(
-                              width: double.infinity,
-                              height: _newPhotoBytes != null ? 160 : 56,
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFF5F5F5),
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(
-                                  color: _newPhotoBytes != null
-                                      ? AppColors.sageDark.withValues(alpha: 0.4)
-                                      : Colors.transparent,
-                                ),
-                              ),
-                              clipBehavior: Clip.antiAlias,
-                              child: _newPhotoBytes != null
-                                  ? Stack(fit: StackFit.expand, children: [
-                                      Image.memory(_newPhotoBytes!, fit: BoxFit.cover),
-                                      Positioned(top: 8, right: 8,
-                                        child: GestureDetector(
-                                          onTap: () => setState(() { _newPhotoBytes = null; _newPhotoName = null; }),
-                                          child: Container(
-                                            padding: const EdgeInsets.all(4),
-                                            decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.55), shape: BoxShape.circle),
-                                            child: const Icon(Icons.close, size: 16, color: Colors.white),
-                                          ),
-                                        ),
-                                      ),
-                                      Positioned(bottom: 8, right: 8,
-                                        child: GestureDetector(
-                                          onTap: _pickPhoto,
-                                          child: Container(
-                                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                                            decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.55), borderRadius: BorderRadius.circular(20)),
-                                            child: const Text('Change', style: TextStyle(color: Colors.white, fontSize: 12)),
-                                          ),
-                                        ),
-                                      ),
-                                    ])
-                                  : _currentPhotoUrl.isNotEmpty
-                                      ? Stack(fit: StackFit.expand, children: [
-                                          Image.network(_currentPhotoUrl, fit: BoxFit.cover, errorBuilder: (_, _, _) => const SizedBox.shrink()),
-                                          Positioned(bottom: 8, right: 8,
-                                            child: Container(
-                                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                                              decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.55), borderRadius: BorderRadius.circular(20)),
-                                              child: const Text('Change', style: TextStyle(color: Colors.white, fontSize: 12)),
-                                            ),
-                                          ),
-                                        ])
-                                      : const Row(
-                                          mainAxisAlignment: MainAxisAlignment.center,
-                                          children: [
-                                            Icon(Icons.add_photo_alternate_outlined, size: 20, color: AppColors.sageDark),
-                                            SizedBox(width: 8),
-                                            Text('Upload logo', style: TextStyle(color: AppColors.placeholder, fontSize: 14)),
-                                          ],
-                                        ),
-                            ),
-                          ),
+                          _buildPhotoPicker(),
                         ],
                       ),
                       const SizedBox(height: 14),
@@ -602,47 +543,7 @@ class _OwnerAccountScreenState extends State<OwnerAccountScreen> {
                             ),
                           ),
                           const SizedBox(height: 8),
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            children: _allTruckTypes.map((type) {
-                              final selected = _selectedTypes.contains(type);
-                              return GestureDetector(
-                                onTap: () => setState(() {
-                                  if (selected) {
-                                    _selectedTypes.remove(type);
-                                  } else {
-                                    _selectedTypes.add(type);
-                                  }
-                                }),
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 14, vertical: 7),
-                                  decoration: BoxDecoration(
-                                    color: selected
-                                        ? AppColors.sageDark
-                                        : AppColors.background,
-                                    borderRadius: BorderRadius.circular(20),
-                                    border: Border.all(
-                                      color: selected
-                                          ? AppColors.sageDark
-                                          : AppColors.inputBorder,
-                                    ),
-                                  ),
-                                  child: Text(
-                                    type,
-                                    style: TextStyle(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w500,
-                                      color: selected
-                                          ? AppColors.white
-                                          : AppColors.titleDark,
-                                    ),
-                                  ),
-                                ),
-                              );
-                            }).toList(),
-                          ),
+                          _buildTruckTypeChips(),
                           const SizedBox(height: 14),
                           _buildField('Operating Address', _addressCtrl),
                           const SizedBox(height: 10),
@@ -688,14 +589,13 @@ class _OwnerAccountScreenState extends State<OwnerAccountScreen> {
         ),
 
         // ── Delete Account confirmation overlay ───────────────────────
-        if (_showSignOutDialog)
+        if (_showSignOutDialog) ...[
           Positioned.fill(
             child: GestureDetector(
               onTap: () => setState(() => _showSignOutDialog = false),
               child: Container(color: Colors.black.withValues(alpha: 0.30)),
             ),
           ),
-        if (_showSignOutDialog)
           Positioned(
             left: 16,
             right: 16,
@@ -705,6 +605,7 @@ class _OwnerAccountScreenState extends State<OwnerAccountScreen> {
               onConfirm: _deleteAccount,
             ),
           ),
+        ],
       ],
       ),
     );
@@ -720,6 +621,109 @@ class _OwnerAccountScreenState extends State<OwnerAccountScreen> {
       ),
       child: const Icon(Icons.person_outline,
           size: 52, color: AppColors.iconGray),
+    );
+  }
+
+  Widget _buildPhotoPicker() {
+    return GestureDetector(
+      onTap: _pickPhoto,
+      child: Container(
+        width: double.infinity,
+        height: _newPhotoBytes != null ? 160 : 56,
+        decoration: BoxDecoration(
+          color: const Color(0xFFF5F5F5),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: _newPhotoBytes != null
+                ? AppColors.sageDark.withValues(alpha: 0.4)
+                : Colors.transparent,
+          ),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: _newPhotoBytes != null
+            ? Stack(fit: StackFit.expand, children: [
+                Image.memory(_newPhotoBytes!, fit: BoxFit.cover),
+                Positioned(
+                  top: 8, right: 8,
+                  child: GestureDetector(
+                    onTap: () => setState(() { _newPhotoBytes = null; _newPhotoName = null; }),
+                    child: Container(
+                      padding: const EdgeInsets.all(4),
+                      decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.55), shape: BoxShape.circle),
+                      child: const Icon(Icons.close, size: 16, color: Colors.white),
+                    ),
+                  ),
+                ),
+                Positioned(
+                  bottom: 8, right: 8,
+                  child: GestureDetector(
+                    onTap: _pickPhoto,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                      decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.55), borderRadius: BorderRadius.circular(20)),
+                      child: const Text('Change', style: TextStyle(color: Colors.white, fontSize: 12)),
+                    ),
+                  ),
+                ),
+              ])
+            : _currentPhotoUrl.isNotEmpty
+                ? Stack(fit: StackFit.expand, children: [
+                    Image.network(_currentPhotoUrl, fit: BoxFit.cover, errorBuilder: (_, _, _) => const SizedBox.shrink()),
+                    Positioned(
+                      bottom: 8, right: 8,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                        decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.55), borderRadius: BorderRadius.circular(20)),
+                        child: const Text('Change', style: TextStyle(color: Colors.white, fontSize: 12)),
+                      ),
+                    ),
+                  ])
+                : const Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(Icons.add_photo_alternate_outlined, size: 20, color: AppColors.sageDark),
+                      SizedBox(width: 8),
+                      Text('Upload logo', style: TextStyle(color: AppColors.placeholder, fontSize: 14)),
+                    ],
+                  ),
+      ),
+    );
+  }
+
+  Widget _buildTruckTypeChips() {
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: _allTruckTypes.map((type) {
+        final selected = _selectedTypes.contains(type);
+        return GestureDetector(
+          onTap: () => setState(() {
+            if (selected) {
+              _selectedTypes.remove(type);
+            } else {
+              _selectedTypes.add(type);
+            }
+          }),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+            decoration: BoxDecoration(
+              color: selected ? AppColors.sageDark : AppColors.background,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                color: selected ? AppColors.sageDark : AppColors.inputBorder,
+              ),
+            ),
+            child: Text(
+              type,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w500,
+                color: selected ? AppColors.white : AppColors.titleDark,
+              ),
+            ),
+          ),
+        );
+      }).toList(),
     );
   }
 

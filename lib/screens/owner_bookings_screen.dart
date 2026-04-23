@@ -19,11 +19,16 @@ class _OwnerBookingsScreenState extends State<OwnerBookingsScreen>
   late TabController _tabController;
 
   String get _uid => FirebaseAuth.instance.currentUser!.uid;
+  late final Stream<QuerySnapshot> _allBookingsStream;
 
   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: 2, vsync: this, initialIndex: widget.initialTab);
+    _allBookingsStream = FirebaseFirestore.instance
+        .collection('bookings')
+        .where('ownerId', isEqualTo: _uid)
+        .snapshots();
   }
 
   @override
@@ -39,11 +44,6 @@ class _OwnerBookingsScreenState extends State<OwnerBookingsScreen>
     _tabController.dispose();
     super.dispose();
   }
-
-  Stream<QuerySnapshot> get _allBookingsStream => FirebaseFirestore.instance
-      .collection('bookings')
-      .where('ownerId', isEqualTo: _uid)
-      .snapshots();
 
   void _showActionDialog(String docId, String action, Map<String, dynamic> data) {
     final noteCtrl = TextEditingController();

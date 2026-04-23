@@ -71,10 +71,9 @@ class _AccountScreenState extends State<AccountScreen> {
 
       if (!mounted) return;
 
-      final doc = results[0] as DocumentSnapshot;
+      final doc = results[0] as DocumentSnapshot<Map<String, dynamic>>;
       final reviewsSnap = results[1] as QuerySnapshot;
-
-      final data = (doc as DocumentSnapshot<Map<String, dynamic>>).data() ?? {};
+      final data = doc.data() ?? {};
       _nameController.text    = data['name']    ?? '';
       _emailController.text   = data['email']   ?? user.email ?? '';
       _phoneController.text   = data['phone']   ?? '';
@@ -653,102 +652,29 @@ class _AccountScreenState extends State<AccountScreen> {
             )
           else
             ...(_myReviews.map((rev) {
-              final truckName = rev['truckName'] as String;
-              final truckPhotoUrl = rev['truckPhotoUrl'] as String;
-              final ownerId = rev['ownerId'] as String? ?? '';
-              final rating = (rev['rating'] as num?)?.toInt() ?? 0;
-              final comment = rev['comment'] as String? ?? '';
               final ts = rev['createdAt'];
               String dateStr = '';
               if (ts is Timestamp) {
                 final d = ts.toDate();
                 dateStr = '${d.day}/${d.month}/${d.year}';
               }
-
-              return GestureDetector(
+              return _ReviewItemCard(
+                truckName: rev['truckName'] as String,
+                truckPhotoUrl: rev['truckPhotoUrl'] as String,
+                ownerId: rev['ownerId'] as String? ?? '',
+                rating: (rev['rating'] as num?)?.toInt() ?? 0,
+                comment: rev['comment'] as String? ?? '',
+                dateStr: dateStr,
                 onTap: () => Navigator.push(
                   context,
                   MaterialPageRoute(
                     builder: (_) => CustomerReviewsScreen(
-                      ownerId: ownerId,
-                      truckName: truckName,
-                      truckPhotoUrl: truckPhotoUrl,
+                      ownerId: rev['ownerId'] as String? ?? '',
+                      truckName: rev['truckName'] as String,
+                      truckPhotoUrl: rev['truckPhotoUrl'] as String,
                     ),
                   ),
                 ).then((_) => _loadCustomerData()),
-                child: Container(
-                  margin: const EdgeInsets.only(bottom: 10),
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: AppColors.background,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: AppColors.sageDark.withValues(alpha: 0.15),
-                    ),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          ClipOval(
-                            child: SizedBox(
-                              width: 36,
-                              height: 36,
-                              child: truckPhotoUrl.isNotEmpty
-                                  ? Image.network(truckPhotoUrl,
-                                      fit: BoxFit.cover,
-                                      errorBuilder: (_, _, _) =>
-                                          _TruckAvatar())
-                                  : _TruckAvatar(),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              truckName,
-                              style: const TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.titleDark,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          Text(
-                            dateStr,
-                            style: const TextStyle(
-                              fontSize: 11,
-                              color: AppColors.textGray,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
-                      Row(
-                        children: List.generate(5, (i) => Icon(
-                          i < rating ? Icons.star : Icons.star_outline,
-                          size: 14,
-                          color: const Color(0xFFF5C518),
-                        )),
-                      ),
-                      if (comment.isNotEmpty) ...[
-                        const SizedBox(height: 4),
-                        Text(
-                          comment,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: AppColors.textGray,
-                            height: 1.4,
-                          ),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
               );
             })),
         ],
@@ -890,6 +816,102 @@ class _AccountScreenState extends State<AccountScreen> {
   }
 }
 
+// ── Review item card ──────────────────────────────────────────────────────────
+
+class _ReviewItemCard extends StatelessWidget {
+  final String truckName;
+  final String truckPhotoUrl;
+  final String ownerId;
+  final int rating;
+  final String comment;
+  final String dateStr;
+  final VoidCallback onTap;
+
+  const _ReviewItemCard({
+    required this.truckName,
+    required this.truckPhotoUrl,
+    required this.ownerId,
+    required this.rating,
+    required this.comment,
+    required this.dateStr,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 10),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: AppColors.background,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: AppColors.sageDark.withValues(alpha: 0.15)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                ClipOval(
+                  child: SizedBox(
+                    width: 36,
+                    height: 36,
+                    child: truckPhotoUrl.isNotEmpty
+                        ? Image.network(truckPhotoUrl,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, _, _) => _TruckAvatar())
+                        : _TruckAvatar(),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    truckName,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.titleDark,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                Text(
+                  dateStr,
+                  style: const TextStyle(fontSize: 11, color: AppColors.textGray),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Row(
+              children: List.generate(5, (i) => Icon(
+                i < rating ? Icons.star : Icons.star_outline,
+                size: 14,
+                color: const Color(0xFFF5C518),
+              )),
+            ),
+            if (comment.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text(
+                comment,
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: AppColors.textGray,
+                  height: 1.4,
+                ),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 // ── Truck avatar placeholder ──────────────────────────────────────────────────
 
 class _TruckAvatar extends StatelessWidget {
@@ -956,7 +978,7 @@ class _SignOutCard extends StatelessWidget {
       elevation: 0,
       borderRadius: BorderRadius.circular(16),
       child: Container(
-        padding: const EdgeInsets.fromLTRB(20, 20, 20, 20),
+        padding: const EdgeInsets.all(20),
         decoration: BoxDecoration(
           color: AppColors.white,
           borderRadius: BorderRadius.circular(16),

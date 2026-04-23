@@ -16,10 +16,25 @@ class BookingHistoryScreen extends StatelessWidget {
   }
 }
 
-class BookingHistoryContent extends StatelessWidget {
+class BookingHistoryContent extends StatefulWidget {
   const BookingHistoryContent({super.key});
 
-  String get _uid => FirebaseAuth.instance.currentUser?.uid ?? '';
+  @override
+  State<BookingHistoryContent> createState() => _BookingHistoryContentState();
+}
+
+class _BookingHistoryContentState extends State<BookingHistoryContent> {
+  late final Stream<QuerySnapshot> _bookingsStream;
+
+  @override
+  void initState() {
+    super.initState();
+    final uid = FirebaseAuth.instance.currentUser?.uid ?? '';
+    _bookingsStream = FirebaseFirestore.instance
+        .collection('bookings')
+        .where('customerId', isEqualTo: uid)
+        .snapshots();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -50,10 +65,7 @@ class BookingHistoryContent extends StatelessWidget {
         const SizedBox(height: 8),
         Expanded(
           child: StreamBuilder<QuerySnapshot>(
-            stream: FirebaseFirestore.instance
-                .collection('bookings')
-                .where('customerId', isEqualTo: _uid)
-                .snapshots(),
+            stream: _bookingsStream,
             builder: (context, snapshot) {
               if (snapshot.connectionState == ConnectionState.waiting) {
                 return const Center(

@@ -109,46 +109,6 @@ class _OwnerSubscriptionScreenState extends State<OwnerSubscriptionScreen> {
     if (mounted) await _loadSubscription();
   }
 
-  Future<void> _cancelSubscription() async {
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (_) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Text('Cancel Subscription',
-            style: TextStyle(fontWeight: FontWeight.w700, color: AppColors.titleDark)),
-        content: const Text(
-            'Are you sure you want to cancel your current plan? You can choose a new one afterwards.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Keep Plan',
-                style: TextStyle(color: AppColors.textGray)),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(context, true),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.red,
-              foregroundColor: Colors.white,
-              elevation: 0,
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10)),
-            ),
-            child: const Text('Cancel Plan'),
-          ),
-        ],
-      ),
-    );
-
-    if (confirm != true) return;
-
-    await FirebaseFirestore.instance
-        .collection('owners')
-        .doc(_uid)
-        .update({'subscription': FieldValue.delete()});
-
-    if (mounted) await _loadSubscription();
-  }
-
   void _showThankYouDialog(_Plan plan) {
     final email = FirebaseAuth.instance.currentUser?.email ?? 'your email';
     showDialog(
@@ -252,12 +212,7 @@ class _OwnerSubscriptionScreenState extends State<OwnerSubscriptionScreen> {
 
                   // ── Current subscription status banner ─────────────
                   if (_subscription != null) ...[
-                    _StatusBanner(
-                      subscription: _subscription!,
-                      onCancel: _subscription!['status'] == 'active'
-                          ? _cancelSubscription
-                          : null,
-                    ),
+                    _StatusBanner(subscription: _subscription!),
                     const SizedBox(height: 24),
                   ],
 
@@ -295,8 +250,7 @@ class _OwnerSubscriptionScreenState extends State<OwnerSubscriptionScreen> {
 
 class _StatusBanner extends StatelessWidget {
   final Map<String, dynamic> subscription;
-  final VoidCallback? onCancel;
-  const _StatusBanner({required this.subscription, this.onCancel});
+  const _StatusBanner({required this.subscription});
 
   @override
   Widget build(BuildContext context) {
@@ -370,20 +324,6 @@ class _StatusBanner extends StatelessWidget {
               ],
             ),
           ),
-          if (onCancel != null) ...[
-            const SizedBox(width: 8),
-            GestureDetector(
-              onTap: onCancel,
-              child: Container(
-                padding: const EdgeInsets.all(6),
-                decoration: BoxDecoration(
-                  color: Colors.red.withValues(alpha: 0.12),
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(Icons.close, color: Colors.red, size: 18),
-              ),
-            ),
-          ],
         ],
       ),
     );
@@ -426,9 +366,10 @@ class _PlanCard extends StatelessWidget {
   });
 
   bool get _isCurrentPlan =>
-      currentSubscription?['plan'] == plan.name &&
-      (currentSubscription?['status'] == 'active' ||
-          currentSubscription?['status'] == 'pending');
+      currentSubscription != null &&
+      currentSubscription!['durationMonths'] == plan.durationMonths &&
+      (currentSubscription!['status'] == 'active' ||
+          currentSubscription!['status'] == 'pending');
 
   bool get _isLocked =>
       currentSubscription?['status'] == 'active' && !_isCurrentPlan;
@@ -525,11 +466,7 @@ class _PlanCard extends StatelessWidget {
             child: ElevatedButton(
               onPressed: (_isCurrentPlan || _isLocked) ? null : () => _showPayment(context),
               style: ElevatedButton.styleFrom(
-                backgroundColor: _isCurrentPlan
-                    ? AppColors.inputBorder
-                    : _isLocked
-                        ? AppColors.inputBorder
-                        : const Color(0xFFF5E6C0),
+                backgroundColor: const Color(0xFFF5E6C0),
                 foregroundColor: AppColors.titleDark,
                 disabledBackgroundColor: AppColors.inputBorder,
                 disabledForegroundColor: AppColors.textGray,
@@ -684,8 +621,8 @@ class _PaymentSheetState extends State<_PaymentSheet> {
             ),
           ),
           const SizedBox(height: 20),
-          Row(
-            children: const [
+          const Row(
+            children: [
               Expanded(child: Divider(color: AppColors.divider)),
               Padding(
                 padding: EdgeInsets.symmetric(horizontal: 12),
