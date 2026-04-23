@@ -112,7 +112,12 @@ class _OwnerSignupScreenState extends State<OwnerSignupScreen> {
           : !RegExp(r'^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$').hasMatch(email)
               ? 'Please enter a valid email address.'
               : null;
-      _phoneError = _phoneController.text.trim().isEmpty ? 'Please enter your phone number.' : null;
+      final phone = _phoneController.text.trim();
+      _phoneError = phone.isEmpty
+          ? 'Please enter your phone number.'
+          : !RegExp(r'^(\d{10}|966\d{9})$').hasMatch(phone)
+              ? 'Enter 10 digits (e.g. 0501234567) or 966XXXXXXXXX.'
+              : null;
       _passwordError = password.isEmpty
           ? 'Please enter a password.'
           : password.length < 6
@@ -126,9 +131,7 @@ class _OwnerSignupScreenState extends State<OwnerSignupScreen> {
       _truckNameError = _foodTruckNameController.text.trim().isEmpty
           ? 'Please enter your food truck name.'
           : null;
-      _truckNumberError = _foodTruckNumberController.text.trim().isEmpty
-          ? 'Please enter your food truck number.'
-          : null;
+      _truckNumberError = null;
       _addressError = _operatingAddressController.text.trim().isEmpty
           ? 'Please enter your operating address.'
           : null;
@@ -136,7 +139,7 @@ class _OwnerSignupScreenState extends State<OwnerSignupScreen> {
     });
     return _nameError == null && _emailError == null && _phoneError == null &&
         _passwordError == null && _confirmError == null &&
-        _truckNameError == null && _truckNumberError == null && _addressError == null &&
+        _truckNameError == null && _addressError == null &&
         _logoError == null;
   }
 
@@ -261,7 +264,7 @@ class _OwnerSignupScreenState extends State<OwnerSignupScreen> {
               _buildInputField(
                 controller: _phoneController,
                 icon: Icons.phone_outlined,
-                hint: 'e.g. +966 50 000 0000',
+                hint: '05XXXXXXXX or 966XXXXXXXXX',
                 keyboardType: TextInputType.phone,
                 inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                 errorText: _phoneError,
@@ -374,7 +377,7 @@ class _OwnerSignupScreenState extends State<OwnerSignupScreen> {
               ),
               const SizedBox(height: 14),
 
-              _buildLabel('Food Truck Number'),
+              _buildLabel('Food Truck Number (optional)'),
               _buildInputField(
                 controller: _foodTruckNumberController,
                 icon: Icons.confirmation_number_outlined,

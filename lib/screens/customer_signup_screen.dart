@@ -57,7 +57,12 @@ class _CustomerSignupScreenState extends State<CustomerSignupScreen> {
           : !RegExp(r'^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$').hasMatch(email)
               ? 'Please enter a valid email address.'
               : null;
-      _phoneError = _phoneController.text.trim().isEmpty ? 'Please enter your phone number.' : null;
+      final phone = _phoneController.text.trim();
+      _phoneError = phone.isEmpty
+          ? 'Please enter your phone number.'
+          : !RegExp(r'^(\d{10}|966\d{9})$').hasMatch(phone)
+              ? 'Enter 10 digits (e.g. 0501234567) or 966XXXXXXXXX.'
+              : null;
       _passwordError = password.isEmpty
           ? 'Please enter a password.'
           : password.length < 6
@@ -193,7 +198,7 @@ class _CustomerSignupScreenState extends State<CustomerSignupScreen> {
               _buildInputField(
                 controller: _phoneController,
                 icon: Icons.phone_outlined,
-                hint: 'Enter your phone number',
+                hint: '05XXXXXXXX or 966XXXXXXXXX',
                 keyboardType: TextInputType.phone,
                 inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                 errorText: _phoneError,
