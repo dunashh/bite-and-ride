@@ -2,7 +2,6 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../theme/app_colors.dart';
-import 'customer_reviews_screen.dart';
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // CUSTOMER MENU SCREEN — reads live from Firestore owner menu
