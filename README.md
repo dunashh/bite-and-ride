@@ -62,7 +62,7 @@ Architecture: three layers (presentation, application, database), developed with
 
 | Home | Live map | Truck menu | AI assistant | Admin dashboard |
 |---|---|---|---|---|
-| <img src="screenshots/home.png" width="160"> | <img src="screenshots/map.png" width="160"> | <img src="screenshots/menu.png" width="160"> | <img src="screenshots/ai-assistant.png" width="160"> | <img src="screenshots/admin-dashboard.png" width="160"> |
+| <img src="home.png" width="160"> | <img src="map.png" width="160"> | <img src="menu.png" width="160"> | <img src="ai-assistant.png" width="160"> | <img src="admin-dashboard.png" width="160"> |
 
 ---
 
